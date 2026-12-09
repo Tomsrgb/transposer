@@ -1,8 +1,11 @@
 """Tests of the HTTP API."""
+from io import BytesIO
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 
 from scoretranspose.web.app import app
 
@@ -10,9 +13,9 @@ SAMPLE = Path(__file__).parent / "data" / "noel_des_enfants_du_monde.pdf"
 client = TestClient(app)
 
 
-def post(content, semitones="2", accidentals="auto", name="score.pdf"):
+def post(content, semitones="2", accidentals="auto", name="score.pdf", **settings):
     return client.post("/api/convert", files={"file": (name, content, "application/pdf")},
-                       data={"semitones": semitones, "accidentals": accidentals})
+                       data={"semitones": semitones, "accidentals": accidentals, **settings})
 
 
 def test_index_and_static_files():
@@ -40,8 +43,65 @@ def test_convert_and_download():
     assert client.get(f"/api/jobs/{body['id']}/preview/other/1").status_code == 404
 
 
+def test_export_settings_change_the_rendered_title_and_staff_position():
+    content = SAMPLE.read_bytes()
+    baseline = post(content, title_size="14", extra_title_gap="0")
+    resized = post(content, title_size="26", extra_title_gap="0")
+    customized = post(content, title_size="26", extra_title_gap="5")
+    assert baseline.status_code == resized.status_code == customized.status_code == 200
+
+    def preview_metrics(response):
+        url = response.json()["previews"]["transposed"][0]
+        svg = ElementTree.fromstring(client.get(url).content)
+        title = next(span for span in svg.iterfind(".//{*}tspan") if span.text == "Noël des enfants du monde")
+        staff_line = svg.find('.//{*}g[@class="staff"]/{*}path')
+        return int(title.attrib["font-size"].removesuffix("px")), int(staff_line.attrib["d"].split()[1])
+
+    baseline_size, _ = preview_metrics(baseline)
+    resized_size, resized_staff_y = preview_metrics(resized)
+    custom_size, custom_staff_y = preview_metrics(customized)
+    assert custom_size == resized_size > baseline_size
+    assert custom_staff_y > resized_staff_y
+    body = customized.json()
+    assert client.get(body["pdf_url"]).content.startswith(b"%PDF")
+    musicxml = ElementTree.fromstring(client.get(body["musicxml_url"]).content)
+    assert musicxml.find("credit/credit-words").attrib["font-size"] == "26"
+
+
+def test_system_spacing_increases_the_gap_and_paginates_the_export():
+    content = SAMPLE.read_bytes()
+    baseline = post(content, title_size="26")
+    expanded = post(content, title_size="26", system_spacing="24")
+    assert baseline.status_code == expanded.status_code == 200
+
+    def systems_on_page(url):
+        svg = ElementTree.fromstring(client.get(url).content)
+        return svg.findall('.//{*}g[@class="system"]')
+
+    def first_gap(systems):
+        positions = [
+            int(system.find('.//{*}g[@class="staff"]/{*}path').attrib["d"].split()[1])
+            for system in systems[:2]
+        ]
+        return positions[1] - positions[0]
+
+    def measure_counts(systems):
+        return [len(system.findall('.//{*}g[@class="measure"]')) for system in systems]
+
+    baseline_systems = systems_on_page(baseline.json()["previews"]["transposed"][0])
+    pages = expanded.json()["previews"]["transposed"]
+    assert len(pages) > 1
+    expanded_systems = [system for url in pages for system in systems_on_page(url)]
+    assert first_gap(expanded_systems) > first_gap(baseline_systems)
+    assert measure_counts(expanded_systems) == measure_counts(baseline_systems)
+    pdf = client.get(expanded.json()["pdf_url"])
+    assert len(PdfReader(BytesIO(pdf.content)).pages) == len(pages)
+
+
 @pytest.mark.parametrize("kwargs,status", [
     ({"semitones": "12"}, 422), ({"semitones": "-12"}, 422), ({"accidentals": "weird"}, 422),
+    ({"title_size": "37"}, 422), ({"extra_title_gap": "-1"}, 422),
+    ({"system_spacing": "-1"}, 422), ({"system_spacing": "25"}, 422),
 ])
 def test_validation(kwargs, status):
     assert post(SAMPLE.read_bytes(), **kwargs).status_code == status

@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import List, Optional, Tuple
 
-from .layout import LayoutOptions
+from .layout import DEFAULT_SYSTEM_SPACING, LayoutOptions
 from .model import DIVISIONS, Score
 from .musicxml import score_to_musicxml
 from .pdf_import import PdfSource, import_score
@@ -79,10 +79,11 @@ def convert(source: PdfSource, semitones: int, prefer: int = PREFER_AUTO,
     xml = score_to_musicxml(result, layout)
     rendered = render_score(xml, layout)
     # Same engraving without transposition: if it matches the user's PDF, the PDF was read correctly.
-    original_xml = score_to_musicxml(replace(original, subtitle=""), layout)
+    original_layout = replace(layout, title_size=None, extra_title_gap=0, system_spacing=DEFAULT_SYSTEM_SPACING)
+    original_xml = score_to_musicxml(replace(original, subtitle=""), original_layout)
     return ConversionResult(
         pdf=rendered.pdf, musicxml=xml, preview_svgs=rendered.svg_pages,
-        original_svgs=engrave(original_xml, layout), source_png=rasterize_first_page(source),
+        original_svgs=engrave(original_xml, original_layout), source_png=rasterize_first_page(source),
         summary=Summary(bars=len(result.measures), notes=len(result.notes), semitones=semitones,
                         key_changes=key_changes(original, result), warnings=preference_warnings(result, prefer) + bar_warnings(original)),
     )

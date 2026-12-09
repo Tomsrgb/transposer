@@ -33,8 +33,14 @@ header p { margin: 0 0 20px; color: var(--muted); }
 .stepper button:hover { background: var(--bg); }
 .stepper input { width: 70px; border: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line);
                  text-align: center; font-size: 1.1rem; background: transparent; color: var(--text); padding: 8px 0; }
-select { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+select, #export-settings input { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
          background: var(--card); color: var(--text); font-size: 1rem; }
+#export-settings { min-width: 0; margin: 0 0 16px; padding: 0 12px 6px;
+                   border: 1px solid var(--line); border-radius: 10px; }
+#export-settings legend { padding: 0 4px; font-weight: 600; }
+#export-settings label { flex: 0 1 16rem; }
+.export-field { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.export-field input { width: 7rem; }
 button.primary, a.button { display: inline-block; padding: 10px 18px; border-radius: 10px;
         border: 1px solid var(--line); background: transparent; color: var(--text);
         font-size: 1rem; text-decoration: none; cursor: pointer; }

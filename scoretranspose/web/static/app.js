@@ -56,6 +56,10 @@ createBtn.addEventListener("click", async () => {
   form.append("file", chosenFile);
   form.append("semitones", clampSemitones());
   form.append("accidentals", $("accidentals").value);
+  for (const input of $("export-settings").elements) {
+    if (!input.reportValidity()) return;
+    if (input.value !== "") form.append(input.name, input.value);
+  }
 
   createBtn.disabled = true;
   $("result").hidden = true;
@@ -63,7 +67,10 @@ createBtn.addEventListener("click", async () => {
   try {
     const response = await fetch("/api/convert", { method: "POST", body: form });
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.detail || `Error ${response.status}`);
+    if (!response.ok) {
+      const detail = Array.isArray(body.detail) ? body.detail.map((error) => error.msg).join(". ") : body.detail;
+      throw new Error(detail || `Error ${response.status}`);
+    }
     showResult(body);
     setStatus("");
   } catch (err) {

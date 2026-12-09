@@ -22,7 +22,8 @@ def score_to_musicxml(score: Score, layout: LayoutOptions = LayoutOptions()) -> 
         f'<creator type="lyricist">{escape(score.lyricist)}</creator>'
         f'<creator type="composer">{escape(score.composer)}</creator></identification>',
     ]
-    credits = [("title", score.title, "center", layout.title_size),
+    title_size = 22 if layout.title_size is None else layout.title_size
+    credits = [("title", score.title, "center", title_size),
                ("subtitle", score.subtitle, "center", layout.subtitle_size),
                ("lyricist", score.lyricist, "left", layout.credit_size),
                ("composer", score.composer, "right", layout.credit_size)]
