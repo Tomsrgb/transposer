@@ -51,7 +51,7 @@
 
     <section class="card">
       <h2><span class="step">3</span> Create</h2>
-      <fieldset id="export-settings">
+      <fieldset id="export-settings" class="export-settings">
         <legend>Export settings</legend>
         <div class="row">
           <label for="title-size">Title size</label>
@@ -75,6 +75,47 @@
             <input id="system-spacing" name="system_spacing" type="number" min="0" max="24" step="1" value="2"
                    aria-describedby="system-spacing-range" required>
             <span id="system-spacing-range" class="hint" data-unit="staff spaces"></span>
+          </div>
+        </div>
+        <div class="row">
+          <span id="staff-chord-color-label" class="settings-label">Chord color</span>
+          <div id="staff-chord-palette" class="export-field color-palette" role="radiogroup"
+               aria-labelledby="staff-chord-color-label" data-color-field="chord_color"
+               data-color-picker="staff-custom-chord-color" data-default-label="Default">
+            <input id="staff-custom-chord-color" type="color" value="#000000" aria-label="Custom chord color" hidden>
+          </div>
+        </div>
+      </fieldset>
+      <fieldset id="chord-sheet-settings" class="export-settings" hidden disabled>
+        <legend>Chord sheet export settings</legend>
+        <div class="row">
+          <label for="chord-size">Chord size</label>
+          <div class="export-field">
+            <input id="chord-size" name="chord_size" type="number" min="8" max="24" step="1" placeholder="Original"
+                   aria-describedby="chord-size-range">
+            <span id="chord-size-range" class="hint" data-unit="pt"></span>
+          </div>
+        </div>
+        <div class="row">
+          <span id="chord-color-label" class="settings-label">Chord color</span>
+          <div id="sheet-chord-palette" class="export-field color-palette" role="radiogroup" aria-labelledby="chord-color-label"
+               data-color-field="chord_color" data-color-picker="chord-custom-color">
+            <input id="chord-custom-color" type="color" value="#000000" aria-label="Custom chord color" hidden>
+          </div>
+        </div>
+        <div class="row">
+          <label for="lyric-size">Lyric size</label>
+          <div class="export-field">
+            <input id="lyric-size" name="lyric_size" type="number" min="8" max="24" step="1" placeholder="Original"
+                   aria-describedby="lyric-size-range">
+            <span id="lyric-size-range" class="hint" data-unit="pt"></span>
+          </div>
+        </div>
+        <div class="row">
+          <span id="lyric-color-label" class="settings-label">Lyric color</span>
+          <div id="sheet-lyric-palette" class="export-field color-palette" role="radiogroup" aria-labelledby="lyric-color-label"
+               data-color-field="lyric_color" data-color-picker="lyric-custom-color">
+            <input id="lyric-custom-color" type="color" value="#000000" aria-label="Custom lyric color" hidden>
           </div>
         </div>
       </fieldset>
@@ -110,6 +151,16 @@
         If it matches your PDF, the transposed version can be trusted.</p>
     </section>
   </main>
+  <template id="color-presets">
+    <label><input type="radio" value="" checked><span class="color-choice">Use original</span></label>
+    <label title="Black"><input type="radio" value="#000000" aria-label="Black"><span class="color-choice color-swatch"></span></label>
+    <label title="Charcoal"><input type="radio" value="#444444" aria-label="Charcoal"><span class="color-choice color-swatch"></span></label>
+    <label title="Blue"><input type="radio" value="#174ea6" aria-label="Blue"><span class="color-choice color-swatch"></span></label>
+    <label title="Burgundy"><input type="radio" value="#8c2633" aria-label="Burgundy"><span class="color-choice color-swatch"></span></label>
+    <label title="Green"><input type="radio" value="#206245" aria-label="Green"><span class="color-choice color-swatch"></span></label>
+    <label title="Purple"><input type="radio" value="#633b83" aria-label="Purple"><span class="color-choice color-swatch"></span></label>
+    <label><input type="radio" value="custom"><span class="color-choice">Custom…</span></label>
+  </template>
   <script src="/static/app.js"></script>
 </body>
 </html>

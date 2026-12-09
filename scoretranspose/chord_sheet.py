@@ -4,12 +4,13 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Dict, Iterator, List, Match, Optional
+from typing import Dict, Iterator, List, Match, Optional, Set, Tuple
 from xml.etree import ElementTree as XML
 
 import pdfplumber
 from pdfplumber.utils import cluster_objects
 
+from .layout import ChordSheetLayout
 from .music import LETTERS, LETTER_PC
 from .pdf_import import PdfSource, ScoreImportError
 from .preview import rasterize_pages
@@ -42,6 +43,20 @@ class _Word:
     font: str
     color: str
     chord: Optional[Match[str]]
+
+    @property
+    def baseline(self) -> float:
+        return self.bottom - self.size * .21
+
+    @property
+    def style(self) -> Tuple[str, float, str]:
+        return self.font, round(self.size, 1), self.color
+
+
+@dataclass(frozen=True)
+class _TextStyle:
+    size: float
+    color: str
 
 
 def _transpose_symbol(text: str, chord: Match[str], shift: int, prefer: str) -> str:
@@ -80,22 +95,29 @@ def _chord_runs(row: List[_Word]) -> Iterator[List[_Word]]:
         yield section
 
 
-def _chord_words(words: List[_Word]) -> Iterator[_Word]:
-    """Find rows of chord symbols with nearby lyrics directly underneath."""
+def _detect_text(words: List[_Word]) -> Tuple[Set[_Word], Set[Tuple[str, float, str]]]:
+    """Find chords and the styles of the lyric text just below them."""
     by_style = defaultdict(list)
     for word in words:
-        by_style[word.font, round(word.size, 1), word.color].append(word)
+        by_style[word.style].append(word)
     lyrics = [word for word in words if word.chord is None and word.text not in _MARKERS]
+    chords = set()
+    lyric_styles = set()
     for styled_words in by_style.values():
         for row in cluster_objects(styled_words, lambda word: word.top, tolerance=1):
             for candidates in _chord_runs(row):
-                if any(
-                    word.size * .5 < lyric.top - word.top <= word.size * 2.5
-                    and abs(lyric.x - word.x) <= word.size * 4
-                    for word in candidates
-                    for lyric in lyrics
-                ):
-                    yield from candidates
+                for word in candidates:
+                    nearest = min(
+                        (lyric for lyric in lyrics
+                         if word.size * .5 < lyric.top - word.top <= word.size * 2.5
+                         and abs(lyric.x - word.x) <= word.size * 4),
+                        key=lambda lyric: (lyric.top - word.top, abs(lyric.x - word.x)),
+                        default=None,
+                    )
+                    if nearest:
+                        lyric_styles.add(nearest.style)
+                        chords.update(candidates)
+    return chords, lyric_styles
 
 
 def _color(value):
@@ -118,10 +140,35 @@ def _read_words(page: pdfplumber.page.Page) -> List[_Word]:
     return words
 
 
-def _render_page(width: float, height: float, words: List[_Word], replacements: Dict[_Word, str]) -> str:
+def _baselines(words: List[_Word], styles: Dict[_Word, _TextStyle]) -> Dict[_Word, float]:
+    """Move rows down where larger text needs clearance within the same column."""
+    if all(styles[word].size <= word.size for word in words):
+        return {word: word.baseline for word in words}
+    positions: Dict[_Word, float] = {}
+    for row in cluster_objects(words, lambda word: word.baseline, tolerance=1):
+        offset = 0.0
+        for word in row:
+            size = styles[word].size
+            for previous, baseline in positions.items():
+                if word.x >= previous.right or previous.x >= word.right:
+                    continue
+                previous_size = styles[previous].size
+                if size <= word.size and previous_size <= previous.size and baseline == previous.baseline:
+                    continue
+                clearance = baseline + previous_size * .21 + size * .79 + 1
+                offset = max(offset, clearance - word.baseline)
+        positions.update((word, word.baseline + offset) for word in row)
+    return positions
+
+
+def _render_page(width: float, height: float, words: List[_Word], replacements: Dict[_Word, str],
+                 styles: Dict[_Word, _TextStyle]) -> str:
     import cairocffi as cairo
 
     context = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1))
+    baselines = _baselines(words, styles)
+    bottom_margin = max(0, height - max(word.bottom for word in words))
+    height = max(height, max(baselines[word] + styles[word].size * .21 for word in words) + bottom_margin)
     svg = XML.Element("svg", {
         "xmlns": "http://www.w3.org/2000/svg",
         "width": f"{width}pt", "height": f"{height}pt",
@@ -130,8 +177,9 @@ def _render_page(width: float, height: float, words: List[_Word], replacements: 
     XML.SubElement(svg, "rect", {"width": "100%", "height": "100%", "fill": "white"})
     for word in words:
         x = word.x
-        size = word.size
-        baseline = word.bottom - size * .21
+        style = styles[word]
+        size = style.size
+        baseline = baselines[word]
         font = word.font.lower()
         bold = "bold" in font
         italic = "italic" in font or "oblique" in font
@@ -142,21 +190,22 @@ def _render_page(width: float, height: float, words: List[_Word], replacements: 
         attributes = {
             "x": f"{x:g}", "y": f"{baseline:g}", "font-size": f"{size:g}",
             "font-family": family, "font-weight": weight, "font-style": slant,
-            "fill": word.color,
+            "fill": style.color,
         }
-        if text != word.text:
-            # Keep the chord at its source anchor if the new spelling is wider.
+        if text != word.text or size != word.size:
+            # Fit resized text to its source anchor without covering the next word.
             context.select_font_face(
                 family, cairo.FONT_SLANT_ITALIC if italic else cairo.FONT_SLANT_NORMAL,
                 cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL,
             )
             context.set_font_size(size)
             advance = context.text_extents(text)[4]
+            gap = max(2, size * .22) if size != word.size else 2
             right = min(
-                (other.x - 2 for other in words if other.x > x and abs(other.top - word.top) <= 2),
+                (other.x - gap for other in words if other.x > x and abs(other.top - word.top) <= 2),
                 default=width - 8,
             )
-            available = max(word.right, right) - x
+            available = max(1, right - x) if size != word.size else max(word.right, right) - x
             if advance > available:
                 attributes["transform"] = f"translate({x:g},0) scale({available / advance:g},1)"
                 attributes["x"] = "0"
@@ -164,7 +213,8 @@ def _render_page(width: float, height: float, words: List[_Word], replacements: 
     return XML.tostring(svg, encoding="unicode")
 
 
-def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto") -> ChordSheetExport:
+def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
+                        layout: ChordSheetLayout = ChordSheetLayout()) -> ChordSheetExport:
     """Read positioned text and return a PDF and previews for the chord-sheet workflow."""
     try:
         document = pdfplumber.open(source)
@@ -179,12 +229,21 @@ def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto")
             words = _read_words(page)
             if not words:
                 continue
+            chords, lyric_styles = _detect_text(words)
             replacements = {
                 word: _transpose_symbol(word.text, word.chord, semitones, prefer)
-                for word in _chord_words(words) if word.chord is not None
+                for word in chords if word.chord is not None
             }
+            styles = {}
+            for word in words:
+                if word in chords:
+                    styles[word] = _TextStyle(layout.chord_size or word.size, layout.chord_color or word.color)
+                elif word.style in lyric_styles:
+                    styles[word] = _TextStyle(layout.lyric_size or word.size, layout.lyric_color or word.color)
+                else:
+                    styles[word] = _TextStyle(word.size, word.color)
             count += len(replacements)
-            pages.append(_render_page(page.width, page.height, words, replacements))
+            pages.append(_render_page(page.width, page.height, words, replacements, styles))
             indices.append(index)
     if not count:
         raise ScoreImportError(

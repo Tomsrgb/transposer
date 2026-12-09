@@ -14,7 +14,7 @@ scoretranspose-web                                       # opens http://127.0.0.
 1. **Score**: drop the PDF (or click to choose it), then choose **Staff notation (MuseScore)** or
    **Chord sheet (chords above lyrics)**.
 2. **Transposition**: use − / + (one step = one semitone; 2 = one tone up) and optionally prefer sharps or flats.
-3. **Create**: use **Export settings** to set the title size, add space above the first staff,
+3. **Create**: use **Export settings** to set the title size and chord color, add space above the first staff,
    or adjust the spacing between lines of music in the PDF. The result shows the new key signature, download buttons
    (PDF and MusicXML) and a **side-by-side comparison** for staff scores:
    - left: your original PDF (or, with the drop-down, the original *as read by the tool*, rebuilt without transposition);
@@ -24,7 +24,9 @@ scoretranspose-web                                       # opens http://127.0.0.
 
    Chord sheets produce a selectable-text PDF and previews of the source and transposed chart. The importer looks
    for rows of letter-name chord symbols (`Em`, `C2`, `G/B`) above the lyrics. The output keeps the source
-   word positions and skips blank pages. Staff engraving settings and MusicXML apply to staff notation.
+   word positions and skips blank pages. Chord-sheet export settings let you override chord and lyric colors and
+   font sizes independently. Click a color swatch, pick a custom color, or keep the original. Larger text can increase
+   the row spacing and page height.
 
 Command line, without the web app:
 
@@ -69,8 +71,8 @@ HTTP API (used by the page, usable from scripts):
 
 | Endpoint | Description |
 |---|---|
-| `POST /api/convert` | multipart: `file` (PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`), optional `title_size` (8–36 pt), optional `extra_title_gap` (0–11 staff spaces), optional `system_spacing` (0–24 staff spaces, default 2). Both spacing settings apply to the PDF and preview. Returns JSON with summary, preview and download URLs. |
-| `POST /api/convert/chord-sheet` | multipart: `file` (text PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`) → JSON with chord count, preview and PDF download URLs |
+| `POST /api/convert` | multipart: `file` (PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`), optional `title_size` (8–36 pt), optional `extra_title_gap` (0–11 staff spaces), optional `system_spacing` (0–24 staff spaces, default 2), optional `chord_color` (`#RRGGBB`). Both spacing settings apply to the PDF and preview. Returns JSON with summary, preview and download URLs. |
+| `POST /api/convert/chord-sheet` | multipart: `file` (text PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`), optional `chord_color` and `lyric_color` (`#RRGGBB`), optional `chord_size` and `lyric_size` (8–24 pt) → JSON with chord count, preview and PDF download URLs |
 | `GET /api/jobs/{id}/pdf` | the PDF (`?download=true` to force a download) |
 | `GET /api/jobs/{id}/musicxml` | the MusicXML |
 | `GET /api/jobs/{id}/preview/{kind}/{n}` | comparison pages: `kind` = `source` (PNG of your PDF), `original` (SVG, re-engraved without transposition) or `transposed` (SVG) |

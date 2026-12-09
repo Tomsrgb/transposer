@@ -29,11 +29,21 @@ def test_export_fields_match_the_api_constraints():
         def __init__(self):
             super().__init__()
             self.fields = {}
+            self.color_fields = set()
+            self.in_staff_settings = False
 
         def handle_starttag(self, tag, attrs):
             attributes = dict(attrs)
-            if tag == "input" and attributes.get("aria-describedby", "").endswith("-range"):
+            if tag == "fieldset":
+                self.in_staff_settings = attributes.get("id") == "export-settings"
+            if self.in_staff_settings and tag == "input" and attributes.get("type") == "number":
                 self.fields[attributes["name"]] = attributes
+            if self.in_staff_settings and "data-color-field" in attributes:
+                self.color_fields.add(attributes["data-color-field"])
+
+        def handle_endtag(self, tag):
+            if tag == "fieldset":
+                self.in_staff_settings = False
 
     html = ExportInputs()
     html.feed(client.get("/").text)
@@ -41,7 +51,7 @@ def test_export_fields_match_the_api_constraints():
     body = spec["paths"]["/api/convert"]["post"]["requestBody"]
     schema_name = body["content"]["multipart/form-data"]["schema"]["$ref"].rsplit("/", 1)[-1]
     properties = spec["components"]["schemas"][schema_name]["properties"]
-    assert set(html.fields) == set(properties) - {"file", "semitones", "accidentals"}
+    assert set(html.fields) | html.color_fields == set(properties) - {"file", "semitones", "accidentals"}
     for name, field in html.fields.items():
         schema = properties[name]
         bounds = next(item for item in schema.get("anyOf", [schema]) if item["type"] == "integer")
@@ -75,6 +85,8 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
 
     source = BytesIO()
     chart = canvas.Canvas(source)
+    chart.setFont("Helvetica", 18)
+    chart.drawString(45, 785, "Verse")
     chart.setFont("Helvetica-Bold", 13)
     chart.drawString(45, 740, "Em       C2       G/B")
     chart.drawString(320, 740, "D       C")
@@ -108,6 +120,27 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
         assert expected in text
     assert post(source.getvalue()).status_code == 422
 
+    styled = client.post(
+        "/api/convert/chord-sheet", files=original_file,
+        data={"semitones": "2", "chord_size": "24", "chord_color": "#5600aa",
+              "lyric_size": "22", "lyric_color": "#006633"},
+    )
+    assert styled.status_code == 200, styled.text
+    styled_body = styled.json()
+    svg = ElementTree.fromstring(client.get(styled_body["previews"]["transposed"][0]).content)
+    words = {element.text: element.attrib for element in svg.findall("{*}text")}
+    assert (words["F#m"]["font-size"], words["F#m"]["fill"]) == ("24", "#5600aa")
+    assert (words["Walk"]["font-size"], words["Walk"]["fill"]) == ("22", "#006633")
+    assert (words["Verse"]["font-size"], words["Verse"]["fill"]) == ("18", "#000000")
+    assert float(words["Walk"]["y"]) - float(words["F#m"]["y"]) > 18
+    styled_pdf = PdfReader(BytesIO(client.get(styled_body["pdf_url"]).content))
+    assert "F#m" in styled_pdf.pages[0].extract_text()
+
+    rejected = client.post("/api/convert/chord-sheet", files=original_file,
+                           data={"semitones": "2", "chord_color": "red", "lyric_size": "25"})
+    assert rejected.status_code == 422
+    assert {error["loc"][-1] for error in rejected.json()["detail"]} == {"chord_color", "lyric_size"}
+
 
 def test_export_settings_change_the_rendered_title_and_staff_position():
     content = SAMPLE.read_bytes()
@@ -133,6 +166,26 @@ def test_export_settings_change_the_rendered_title_and_staff_position():
     assert client.get(body["pdf_url"]).content.startswith(b"%PDF")
     musicxml = ElementTree.fromstring(client.get(body["musicxml_url"]).content)
     assert musicxml.find("credit/credit-words").attrib["font-size"] == "26"
+
+
+def test_staff_chord_color_reaches_the_pdf_preview_and_musicxml():
+    response = post(SAMPLE.read_bytes(), chord_color="#842b64", title_size="20")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    xml = ElementTree.fromstring(client.get(body["musicxml_url"]).content)
+    chords = xml.findall(".//direction/direction-type/words")
+    assert chords and all(chord.get("color") == "#842B64" for chord in chords)
+    assert all("color" not in lyric.attrib for lyric in xml.findall(".//lyric"))
+
+    preview = ElementTree.fromstring(client.get(body["previews"]["transposed"][0]).content)
+    assert len(preview.findall('.//{*}g[@class="dir"]//{*}tspan[@fill="#842B64"]')) == len(chords)
+    original = client.get(body["previews"]["original"][0]).text
+    assert "#842B64" not in original
+
+    pdf = PdfReader(BytesIO(client.get(body["pdf_url"]).content))
+    rgb = tuple(channel / 255 for channel in (132, 43, 100))
+    assert any(op == b"rg" and tuple(operands) == pytest.approx(rgb, abs=1e-6)
+               for operands, op in pdf.pages[0].get_contents().operations)
 
 
 def test_system_spacing_increases_the_gap_and_paginates_the_export():

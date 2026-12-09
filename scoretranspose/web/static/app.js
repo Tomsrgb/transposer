@@ -2,6 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const fileInput = $("file"), drop = $("drop"), semitones = $("semitones"), createBtn = $("create");
 const inputMethod = $("input-method"), exportSettings = $("export-settings");
+const chordSheetSettings = $("chord-sheet-settings");
 let chosenFile = null;
 let converting = false;
 
@@ -53,9 +54,26 @@ function setStatus(html, isError = false) {
 }
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-for (const range of exportSettings.querySelectorAll("[data-unit]")) {
+for (const range of document.querySelectorAll(".export-settings [data-unit]")) {
   const input = range.previousElementSibling;
   range.textContent = `${input.min}–${input.max} ${range.dataset.unit}`;
+}
+const colorPalettes = document.querySelectorAll("[data-color-field]");
+for (const palette of colorPalettes) {
+  const picker = $(palette.dataset.colorPicker);
+  const options = $("color-presets").content.cloneNode(true);
+  for (const radio of options.querySelectorAll('input[type="radio"]')) {
+    radio.name = palette.id;
+    const swatch = radio.nextElementSibling;
+    if (swatch.classList.contains("color-swatch")) swatch.style.backgroundColor = radio.value;
+    if (!radio.value && palette.dataset.defaultLabel) swatch.textContent = palette.dataset.defaultLabel;
+  }
+  picker.before(options);
+  const refreshColor = () => {
+    picker.hidden = palette.querySelector("input:checked")?.value !== "custom";
+  };
+  palette.addEventListener("change", refreshColor);
+  refreshColor();
 }
 
 function refreshInputMethod() {
@@ -64,6 +82,8 @@ function refreshInputMethod() {
   setStatus("");
   exportSettings.hidden = chart;
   exportSettings.disabled = chart;
+  chordSheetSettings.hidden = !chart;
+  chordSheetSettings.disabled = !chart;
   $("accidentals-label").textContent = chart ? "Chord spelling" : "Key signatures";
   createBtn.textContent = chart ? "Create the transposed chord sheet" : "Create the transposed score";
 }
@@ -79,6 +99,14 @@ $("conversion-form").addEventListener("submit", async (event) => {
   form.set("file", file);
   const chart = inputMethod.value === "chord-sheet";
   const endpoint = chart ? "/api/convert/chord-sheet" : "/api/convert";
+  for (const palette of colorPalettes) {
+    const choice = form.get(palette.id);
+    form.delete(palette.id);
+    if (choice) {
+      const color = choice === "custom" ? $(palette.dataset.colorPicker).value : choice;
+      form.set(palette.dataset.colorField, color);
+    }
+  }
 
   converting = true;
   createBtn.disabled = true;

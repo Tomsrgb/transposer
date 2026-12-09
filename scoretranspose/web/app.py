@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..chord_sheet import convert_chord_sheet
-from ..layout import DEFAULT_LAYOUT, LayoutOptions
+from ..layout import DEFAULT_LAYOUT, ChordSheetLayout, LayoutOptions
 from ..pdf_import import ScoreImportError
 from ..service import MAX_SEMITONES, MIN_SEMITONES, convert
 from ..transpose import PREFER_AUTO, PREFER_FLATS, PREFER_SHARPS
@@ -68,12 +68,27 @@ def _download_name(original: Optional[str], semitones: int) -> str:
 
 
 # --- API ------------------------------------------------------------------------------------
+_HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
+
+
 def _export_layout(
     title_size: Optional[int] = Form(DEFAULT_LAYOUT.title_size, ge=8, le=36),
     extra_title_gap: int = Form(DEFAULT_LAYOUT.extra_title_gap, ge=0, le=11),
     system_spacing: int = Form(DEFAULT_LAYOUT.system_spacing, ge=0, le=24),
+    chord_color: Optional[str] = Form(DEFAULT_LAYOUT.chord_color, pattern=_HEX_COLOR),
 ) -> LayoutOptions:
-    return LayoutOptions(title_size=title_size, extra_title_gap=extra_title_gap, system_spacing=system_spacing)
+    return LayoutOptions(title_size=title_size, extra_title_gap=extra_title_gap,
+                         system_spacing=system_spacing, chord_color=chord_color)
+
+
+def _chord_sheet_layout(
+    chord_color: Optional[str] = Form(None, pattern=_HEX_COLOR),
+    chord_size: Optional[int] = Form(None, ge=8, le=24),
+    lyric_color: Optional[str] = Form(None, pattern=_HEX_COLOR),
+    lyric_size: Optional[int] = Form(None, ge=8, le=24),
+) -> ChordSheetLayout:
+    return ChordSheetLayout(chord_color=chord_color, chord_size=chord_size,
+                            lyric_color=lyric_color, lyric_size=lyric_size)
 
 
 def _uploaded_pdf(file: UploadFile, semitones: int, accidentals: str) -> io.BytesIO:
@@ -138,10 +153,11 @@ def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
 
 @app.post("/api/convert/chord-sheet")
 def convert_chord_sheet_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
-                                 accidentals: str = Form("auto")):
+                                 accidentals: str = Form("auto"),
+                                 layout: ChordSheetLayout = Depends(_chord_sheet_layout)):
     source = _uploaded_pdf(file, semitones, accidentals)
     try:
-        result = convert_chord_sheet(source, semitones, accidentals)
+        result = convert_chord_sheet(source, semitones, accidentals, layout=layout)
     except ScoreImportError as exc:
         raise HTTPException(422, str(exc))
     except Exception:

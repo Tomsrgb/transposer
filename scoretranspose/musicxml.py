@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from typing import List
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 
 from .layout import DEFAULT_LAYOUT, LayoutOptions
 from .model import DIVISIONS, NOTE_TYPE_BY_VALUE, Event, Measure, Score
@@ -38,14 +38,16 @@ def score_to_musicxml(score: Score, layout: LayoutOptions = DEFAULT_LAYOUT) -> s
             '<part id="P1">']
 
     previous_key = None
+    chord_color = f" color={quoteattr(layout.chord_color.upper())}" if layout.chord_color else ""
     for measure in score.measures:
-        out += _measure_xml(score, measure, first=measure.number == 1, previous_key=previous_key)
+        out += _measure_xml(score, measure, first=measure.number == 1, previous_key=previous_key,
+                            chord_color=chord_color)
         previous_key = measure.key_fifths
     out += ["</part>", "</score-partwise>"]
     return "\n".join(out)
 
 
-def _measure_xml(score: Score, m: Measure, first: bool, previous_key) -> List[str]:
+def _measure_xml(score: Score, m: Measure, first: bool, previous_key, chord_color: str) -> List[str]:
     out = [f'<measure number="{m.number}">']
     if m.starts_system and not first:
         out.append('<print new-system="yes"/>')
@@ -66,7 +68,7 @@ def _measure_xml(score: Score, m: Measure, first: bool, previous_key) -> List[st
     for e in m.events:
         for chord in e.chords:
             out.append('<direction placement="above"><direction-type>'
-                       f'<words font-weight="bold">{escape(format_chord(chord))}</words>'
+                       f'<words font-weight="bold"{chord_color}>{escape(format_chord(chord))}</words>'
                        "</direction-type></direction>")
         out.append(f"<note>{_note_body(e, m.key_fifths, shown)}</note>")
 

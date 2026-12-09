@@ -15,6 +15,7 @@ class LayoutOptions:
     scale: int = 70             # Verovio scale in percent
     extra_title_gap: int = 0    # staff spaces below the header
     system_spacing: int = DEFAULT_SYSTEM_SPACING  # minimum gap in staff spaces
+    chord_color: Optional[str] = None
 
     def for_original_preview(self) -> LayoutOptions:
         """Retain shared engraving settings for the rebuilt original."""
@@ -26,3 +27,13 @@ class LayoutOptions:
 
 
 DEFAULT_LAYOUT = LayoutOptions()
+
+
+@dataclass(frozen=True)
+class ChordSheetLayout:
+    """Optional typography overrides for the two parts of a chord sheet."""
+
+    chord_color: Optional[str] = None
+    chord_size: Optional[int] = None
+    lyric_color: Optional[str] = None
+    lyric_size: Optional[int] = None
