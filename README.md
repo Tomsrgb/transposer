@@ -1,73 +1,81 @@
 # Score Transposer
 
-Transpose a score into another key and get a **new PDF**. Bands often find scores online that are not in the right key for their singer or instruments: this tool reads the score, transposes the notes and chords, and prints a clean new score (notes, chords, lyrics, repeats).
+Change the key of a score exported from MuseScore and get a new PDF (notes, chords, lyrics, repeats).
+Bands often find scores online that are not in the right key: load the PDF, pick the transposition, press a button.
 
-## What it does
-
-1. **Extracts** from a MuseScore-exported PDF: notes (pitch and rhythm), chords (French notation), lyrics (all verses), key signatures (including key changes), bar lines and repeats.
-2. **Transposes** everything by a number of semitones and re-spells it correctly (sharps or flats chosen to give the simplest key signatures; key changes are kept).
-3. **Writes** a new PDF (via MusicXML and the Verovio engraver). The MusicXML can also be saved, to open in MuseScore.
-
-## Install
-
-Python 3.9+ and:
+## Quick start
 
 ```bash
-pip install pdfplumber verovio cairosvg pypdf
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -e ".[web]"
+scoretranspose-web                                       # opens http://127.0.0.1:8000
 ```
 
-## Usage
+1. **Score**: drop the PDF (or click to choose it).
+2. **Transposition**: use − / + (one step = one semitone; 2 = one tone up) and optionally prefer sharps or flats.
+3. **Create**: the result shows a preview, the new key signature, and download buttons (PDF and MusicXML).
+
+Command line, without the web app:
 
 ```bash
-python score_transposer.py score.pdf --semitones 2 -o score_plus2.pdf
+scoretranspose score.pdf -s 2 -o score_plus2.pdf --musicxml score_plus2.musicxml
 ```
 
-| Option | Meaning |
+Tests: `pip install -e ".[dev,web]" && pytest`
+
+## Architecture
+
+One document model in the middle; every other module reads or writes it and nothing else.
+
+```
+PDF ──pdf_import──▶ Score ──transpose──▶ Score ──musicxml──▶ MusicXML ──render──▶ PDF + SVG preview
+                      ▲                                                    
+                      └── (future) editor: change notes, lyrics, layout options and re-render
+```
+
+| Module | Responsibility | Knows about |
+|---|---|---|
+| `model.py` | `Score`, `Measure`, `Event` (note or rest, with stable `id`), `Chord`, `Lyric` | nothing else |
+| `music.py` | Spelling and transposition maths, chord parsing/formatting | model |
+| `pdf_import.py` | MuseScore vector PDF → `Score` (the only module that knows the PDF) | model, music |
+| `transpose.py` | `Score` → new `Score` (pure function, input untouched) | model, music |
+| `layout.py` | `LayoutOptions` (title/subtitle/credit sizes, scale) | nothing |
+| `musicxml.py` | `Score` → MusicXML | model, layout |
+| `render.py` | MusicXML → PDF + SVG pages (Verovio + cairosvg) | layout |
+| `service.py` | `convert(pdf, semitones, ...)`: the one use case, shared by CLI and web | all of the above |
+| `cli.py`, `web/app.py` | Thin adapters (command line, HTTP) | service |
+| `web/static/` | Plain HTML/CSS/JS front end, no build step | HTTP API |
+
+Decisions that keep the door open for editing:
+
+- **The `Score` is the document, not the PDF.** The PDF is read once. Editing a note or a lyric later means changing the `Score` (events have stable ids such as `m3e2`) and rendering again.
+- **Layout is separate from content.** Space between title and music, subtitle text and size, page scale: they belong in `LayoutOptions`, so adding them touches `layout.py`, the MusicXML credits/render options and one form, never the importer or transposition.
+- **MusicXML is the exchange format.** The download already lets you open the transposed score in MuseScore for any manual change.
+- **Pure functions and a thin service layer.** No global state except Verovio's render lock, so everything is easy to test.
+
+HTTP API (used by the page, usable from scripts):
+
+| Endpoint | Description |
 |---|---|
-| `score.pdf` | Input score (MuseScore vector PDF, see below) |
-| `-s`, `--semitones N` | Transposition: `2` = one tone up, `-3` = a minor third down. Default `2` |
-| `-o`, `--output FILE` | Output PDF (default: `<input>_transposed.pdf`) |
-| `--musicxml FILE` | Also save the transposed MusicXML |
-| `--flats` / `--sharps` | Prefer flat or sharp key signatures when both are possible |
+| `POST /api/convert` | multipart: `file` (PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`) → JSON with summary, preview and download URLs |
+| `GET /api/jobs/{id}/pdf` | the PDF (`?download=true` to force a download) |
+| `GET /api/jobs/{id}/musicxml` | the MusicXML |
+| `GET /api/jobs/{id}/page/{n}.svg` | preview page |
 
-The tool prints a short report (bars, notes, key signatures before and after) and warns if a bar does not add up to 4 beats, which usually means a rhythm was misread.
+Results are kept in the system temp folder for one hour, then deleted.
 
-### Example
+## Limitations
 
-`Noel_des_enfants_du_monde.pdf` with `-s 2`: key signature G major / E minor (1 sharp) becomes A major / F# minor (3 sharps), the later C major / A minor section becomes D major / B minor (2 sharps), and `Lam Mim Si7` becomes `Sim Fa#m Do#7`.
+- Input: **vector PDFs exported from MuseScore** only (no scans or photos).
+- One page, one melody staff, treble clef, 4/4. Supported note values: sixteenth, eighth, quarter and their dotted versions, plus eighth rests. Half/whole notes, other rests, ties, slurs, triplets and flats are not read yet.
+- Chord qualities are kept as written; only roots and bass notes are transposed.
+- The layout is rebuilt, not copied: it looks like the original, but spacing and fonts differ slightly.
+- Always proofread the result against the original. Bars that do not add up to 4 beats are reported in the result.
+- The web server is meant for local use: it has no login.
 
-## Supported input
+## Roadmap
 
-| Input | Supported |
-|---|---|
-| PDF exported from MuseScore (vector, melody + chords + lyrics) | Yes |
-| PDF from other notation software | Maybe: glyph codes may differ |
-| Scanned or photographed score | No (needs OCR, for example Audiveris) |
-| MusicXML / MIDI | Not by this script. Use `music21` (`score.transpose(...)`) |
-
-## How it works
-
-- PDF vector data is read with `pdfplumber`: staff lines, bar lines, stems, beams and the music-font glyphs (noteheads, flags, rests, dots, sharps, naturals, repeat dots).
-- **Pitch** comes from the notehead's distance to the staff lines, plus the key signature and accidentals within the bar.
-- **Rhythm** comes from stems, beams (one beam = eighth, two = sixteenth), flags and augmentation dots. Bar totals are checked.
-- **Chords** are the words above the staff; **lyrics** are the words below it, aligned to notes by position and joined into words using the drawn hyphens.
-- **Transposition** shifts every pitch by the interval and spells it using one consistent shift along the circle of fifths, so chords, notes and key signatures always agree.
-- Output goes through MusicXML, rendered by Verovio, converted to PDF with cairosvg.
-
-## Known limitations
-
-- Layout is rebuilt, not copied: it looks like the original but fonts and spacing differ slightly.
-- One page, one melody staff, treble clef, 4/4 time (other time signatures are not read yet).
-- Only note values seen in the example are read: sixteenth, eighth, quarter, dotted variants, eighth rests. Half/whole notes, other rests, ties, slurs, triplets, flats and dynamics are not supported yet.
-- Chord qualities are kept as written (`m`, `7`, `9`...), only roots and bass notes are transposed. A typo in the source (for example `Fa#` for `Fa#m`) is transposed as written.
-- Lyrics are matched to notes by position; check dense or unusual lyric lines.
-- Always proofread the result against the original before a rehearsal.
-
-## Files
-
-| File | Description |
-|---|---|
-| `score_transposer.py` | The tool |
-| `README.md` | This file |
-| `Noel_des_enfants_du_monde_plus2.pdf` | Example output (+1 tone) |
-| `Noel_des_enfants_du_monde_plus2.musicxml` | Same score as MusicXML |
+1. Layout settings in the page: space between title and score, subtitle, title/subtitle size (`LayoutOptions`).
+2. More notation in the importer (all note values and rests, ties, flats, other time signatures, several pages).
+3. Optional in-browser rendering (Verovio WebAssembly) for an instant preview while changing the transposition.
+4. Light editing (notes, lyrics) on top of the `Score` model; heavy editing via the MusicXML export in MuseScore.

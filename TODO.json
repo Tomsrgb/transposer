@@ -1,5 +1,30 @@
 {
   "name": "transposer",
-  "tasks": [],
-  "updatedAt": "2026-12-08T22:01:41.424Z"
+  "tasks": [
+    {
+      "id": "26682cbc-0853-4cc9-a70f-5870ba62e859",
+      "title": "Add minimal UI to avoid comand line",
+      "description": "",
+      "status": "todo",
+      "color": "#072c5a",
+      "order": 0
+    },
+    {
+      "id": "c79243f5-82e9-4c12-af17-e91307651c03",
+      "title": "Refactor to use different pdf files",
+      "description": "",
+      "status": "todo",
+      "color": "#072c5a",
+      "order": 0
+    },
+    {
+      "id": "d43d246b-2e76-43ab-a062-eaa70daaaafa",
+      "title": "Try with example files and check what are the different cases for files",
+      "description": "",
+      "status": "todo",
+      "color": "#072c5a",
+      "order": 0
+    }
+  ],
+  "updatedAt": "2026-12-08T22:27:56.901Z"
 }

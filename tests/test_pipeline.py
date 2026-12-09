@@ -1,0 +1,93 @@
+"""End-to-end tests on the example score (Noël des enfants du monde)."""
+from pathlib import Path
+
+import pytest
+
+from scoretranspose.model import Pitch
+from scoretranspose.musicxml import score_to_musicxml
+from scoretranspose.pdf_import import ScoreImportError, import_score
+from scoretranspose.service import bar_warnings, convert
+from scoretranspose.transpose import transpose_score
+
+SAMPLE = Path(__file__).parent / "data" / "noel_des_enfants_du_monde.pdf"
+
+
+@pytest.fixture(scope="module")
+def score():
+    return import_score(str(SAMPLE))
+
+
+def test_import_structure(score):
+    assert score.title == "Noël des enfants du monde"
+    assert (len(score.measures), len(score.notes)) == (18, 111)
+    assert score.key_signatures() == [0, 1]
+    assert bar_warnings(score) == []                      # every bar adds up to 4 beats
+
+
+def test_import_first_bar(score):
+    pitches = [(e.pitch.letter, e.pitch.alter, e.pitch.octave) for e in score.measures[0].events]
+    assert pitches == [(5, 0, 4), (5, 0, 4), (0, 0, 5), (5, 0, 4), (6, 0, 4), (5, 0, 4), (4, 0, 4)]  # A A C A B A G
+    assert [c for e in score.measures[0].events for c in e.chords][0].root == 5     # Lam
+    assert score.measures[0].events[0].lyrics == {}       # the first bar has no lyrics
+
+
+def test_repeats_and_lyrics(score):
+    assert [m.number for m in score.measures if m.repeat_start] == [3]
+    assert [m.number for m in score.measures if m.repeat_end] == [18]
+    first_lyrics = [e.lyrics[1].text for m in score.measures[:3] for e in m.events if 1 in e.lyrics]
+    assert first_lyrics[:4] == ["En", "fant", "de", "Pa"]
+
+
+def test_transposition_roundtrip_is_lossless(score):
+    back = transpose_score(transpose_score(score, 5), -5)
+    assert score_to_musicxml(back) == score_to_musicxml(score)
+
+
+def test_transposition_does_not_modify_input(score):
+    before = score_to_musicxml(score)
+    transpose_score(score, 3)
+    assert score_to_musicxml(score) == before
+
+
+def test_last_bar_accidental(score):
+    up = transpose_score(score, 2)
+    last = [e.pitch for e in up.measures[-1].events if e.pitch]
+    assert Pitch(4, 1, 4) in last                         # the F# of the original becomes G#
+    assert up.key_signatures() == [2, 3]
+    assert "<accidental>sharp</accidental>" in score_to_musicxml(up)
+
+
+def test_convert_produces_a_pdf():
+    with open(SAMPLE, "rb") as f:
+        result = convert(f, 2)
+    assert result.pdf.startswith(b"%PDF")
+    assert result.summary.key_changes == [(1, 3), (0, 2)]   # 1 sharp -> 3 sharps, then C -> 2 sharps
+    assert len(result.preview_svgs) == 1 and result.preview_svgs[0].lstrip().startswith("<svg")
+    assert "Transposed +2 semitones" in result.musicxml
+
+
+def test_unhonourable_preference_is_reported():
+    with open(SAMPLE, "rb") as f:
+        result = convert(f, -3, prefer=-1)      # flats preferred, but the first section would need 8 flats
+    assert any("Flat key signatures are not possible" in w for w in result.summary.warnings)
+    with open(SAMPLE, "rb") as f:
+        assert convert(f, 1, prefer=-1).summary.warnings == []     # +1: flats work (4 and 5 flats)
+
+
+def test_import_rejects_non_music_pdfs(tmp_path):
+    from reportlab.pdfgen import canvas
+    path = tmp_path / "text.pdf"
+    c = canvas.Canvas(str(path)); c.drawString(100, 700, "Hello"); c.save()
+    with pytest.raises(ScoreImportError):
+        import_score(str(path))
+    bogus = tmp_path / "bogus.pdf"
+    bogus.write_bytes(b"not a pdf")
+    with pytest.raises(ScoreImportError):
+        import_score(str(bogus))
+
+
+def test_rendering_works_from_a_worker_thread():
+    """The web server converts in worker threads; Verovio must find its fonts there too."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(1) as pool, open(SAMPLE, "rb") as f:
+        assert pool.submit(convert, f, 2).result().pdf.startswith(b"%PDF")

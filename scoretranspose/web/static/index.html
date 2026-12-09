@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Score Transposer</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Score Transposer</h1>
+      <p>Change the key of a score exported from MuseScore.</p>
+    </header>
+
+    <section class="card">
+      <h2><span class="step">1</span> Score</h2>
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file" type="file" accept="application/pdf,.pdf" hidden>
+        <span id="drop-text">Drop a PDF here, or click to choose one</span>
+      </label>
+    </section>
+
+    <section class="card">
+      <h2><span class="step">2</span> Transposition</h2>
+      <div class="row">
+        <div class="stepper">
+          <button type="button" id="minus" aria-label="One semitone down">−</button>
+          <input id="semitones" type="number" min="-11" max="11" step="1" value="2" aria-label="Semitones">
+          <button type="button" id="plus" aria-label="One semitone up">+</button>
+        </div>
+        <div id="semitones-label" class="hint"></div>
+      </div>
+      <div class="row">
+        <label for="accidentals">Key signatures</label>
+        <select id="accidentals">
+          <option value="auto">Automatic</option>
+          <option value="sharps">Prefer sharps (♯)</option>
+          <option value="flats">Prefer flats (♭)</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span class="step">3</span> Create</h2>
+      <button id="create" class="primary" disabled>Create the transposed score</button>
+      <div id="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <section id="result" class="card" hidden>
+      <h2>Result</h2>
+      <ul id="summary"></ul>
+      <ul id="warnings" class="warnings"></ul>
+      <div class="row">
+        <a id="dl-pdf" class="button primary" href="#">Download PDF</a>
+        <a id="dl-xml" class="button" href="#">Download MusicXML</a>
+      </div>
+      <div id="preview" aria-label="Preview of the transposed score"></div>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
