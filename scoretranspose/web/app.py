@@ -13,13 +13,15 @@ import tempfile
 import time
 import uuid
 import webbrowser
+from dataclasses import asdict
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from ..chord_sheet import convert_chord_sheet
 from ..layout import DEFAULT_LAYOUT, LayoutOptions
 from ..pdf_import import ScoreImportError
 from ..service import MAX_SEMITONES, MIN_SEMITONES, convert
@@ -33,6 +35,11 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 JOB_TTL_SECONDS = 3600
 PREFER = {"auto": PREFER_AUTO, "sharps": PREFER_SHARPS, "flats": PREFER_FLATS}
 _JOB_ID = re.compile(r"^[0-9a-f]{32}$")
+PREVIEW_KINDS = {
+    "transposed": ("svg", "image/svg+xml"),
+    "original": ("svg", "image/svg+xml"),
+    "source": ("png", "image/png"),
+}
 
 app = FastAPI(title="Score Transposer")
 
@@ -42,8 +49,11 @@ def _purge_old_jobs() -> None:
     if not JOBS_DIR.exists():
         return
     for d in JOBS_DIR.iterdir():
-        if d.is_dir() and time.time() - d.stat().st_mtime > JOB_TTL_SECONDS:
-            shutil.rmtree(d, ignore_errors=True)
+        try:
+            if d.is_dir() and time.time() - d.stat().st_mtime > JOB_TTL_SECONDS:
+                shutil.rmtree(d, ignore_errors=True)
+        except FileNotFoundError:
+            continue
 
 
 def _job_dir(job_id: str) -> Path:
@@ -52,7 +62,7 @@ def _job_dir(job_id: str) -> Path:
     return JOBS_DIR / job_id
 
 
-def _download_name(original: str, semitones: int) -> str:
+def _download_name(original: Optional[str], semitones: int) -> str:
     stem = re.sub(r"[^\w\-]+", "_", Path(original or "score").stem).strip("_") or "score"
     return f"{stem}_{'plus' if semitones >= 0 else 'minus'}{abs(semitones)}"
 
@@ -66,9 +76,7 @@ def _export_layout(
     return LayoutOptions(title_size=title_size, extra_title_gap=extra_title_gap, system_spacing=system_spacing)
 
 
-@app.post("/api/convert")
-def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
-                     accidentals: str = Form("auto"), layout: LayoutOptions = Depends(_export_layout)):
+def _uploaded_pdf(file: UploadFile, semitones: int, accidentals: str) -> io.BytesIO:
     if not MIN_SEMITONES <= semitones <= MAX_SEMITONES:
         raise HTTPException(422, f"The transposition must be between {MIN_SEMITONES} and {MAX_SEMITONES} semitones.")
     if accidentals not in PREFER:
@@ -78,42 +86,69 @@ def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
         raise HTTPException(413, "This file is too large (20 MB maximum).")
     if not data.startswith(b"%PDF"):
         raise HTTPException(422, "Please choose a PDF file.")
+    return io.BytesIO(data)
 
+
+def _save_job(filename: Optional[str], semitones: int, summary: dict, pdf: bytes,
+              transposed: Sequence[str], source: Sequence[bytes], *,
+              original: Sequence[str] = (), musicxml: Optional[str] = None) -> dict:
+    _purge_old_jobs()
+    job_id = uuid.uuid4().hex
+    JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    previews = {}
+    with tempfile.TemporaryDirectory(prefix=".pending-", dir=JOBS_DIR) as directory:
+        folder = Path(directory)
+        (folder / "score.pdf").write_bytes(pdf)
+        if musicxml is not None:
+            (folder / "score.musicxml").write_text(musicxml, encoding="utf-8")
+        for kind, pages in (("transposed", transposed), ("original", original), ("source", source)):
+            previews[kind] = []
+            extension, _ = PREVIEW_KINDS[kind]
+            for n, page in enumerate(pages, start=1):
+                path = folder / f"{kind}-{n}.{extension}"
+                path.write_bytes(page.encode("utf-8") if isinstance(page, str) else page)
+                previews[kind].append(f"/api/jobs/{job_id}/preview/{kind}/{n}")
+        (folder / "meta.json").write_text(json.dumps({"name": _download_name(filename, semitones)}))
+        folder.rename(JOBS_DIR / job_id)
+
+    return {
+        "id": job_id,
+        "summary": summary,
+        "pdf_url": f"/api/jobs/{job_id}/pdf",
+        "previews": previews,
+        "musicxml_url": f"/api/jobs/{job_id}/musicxml" if musicxml is not None else None,
+    }
+
+
+@app.post("/api/convert")
+def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
+                     accidentals: str = Form("auto"), layout: LayoutOptions = Depends(_export_layout)):
+    source = _uploaded_pdf(file, semitones, accidentals)
     try:
-        result = convert(io.BytesIO(data), semitones, PREFER[accidentals], layout=layout)
+        result = convert(source, semitones, PREFER[accidentals], layout=layout)
     except ScoreImportError as exc:
         raise HTTPException(422, str(exc))
     except Exception:
         log.exception("conversion failed")
         raise HTTPException(500, "The conversion failed unexpectedly. Please try another PDF.")
+    return _save_job(file.filename, semitones, asdict(result.summary), result.pdf, result.preview_svgs,
+                     [result.source_png] if result.source_png else [], original=result.original_svgs,
+                     musicxml=result.musicxml)
 
-    _purge_old_jobs()
-    job_id = uuid.uuid4().hex
-    folder = JOBS_DIR / job_id
-    folder.mkdir(parents=True)
-    (folder / "score.pdf").write_bytes(result.pdf)
-    (folder / "score.musicxml").write_text(result.musicxml, encoding="utf-8")
-    for n, svg in enumerate(result.preview_svgs, start=1):
-        (folder / f"transposed-{n}.svg").write_text(svg, encoding="utf-8")
-    for n, svg in enumerate(result.original_svgs, start=1):
-        (folder / f"original-{n}.svg").write_text(svg, encoding="utf-8")
-    if result.source_png:
-        (folder / "source-1.png").write_bytes(result.source_png)
-    (folder / "meta.json").write_text(json.dumps({"name": _download_name(file.filename, semitones)}))
 
-    s = result.summary
-    return {
-        "id": job_id,
-        "summary": {"bars": s.bars, "notes": s.notes, "semitones": s.semitones,
-                    "key_changes": s.key_changes, "warnings": s.warnings},
-        "pdf_url": f"/api/jobs/{job_id}/pdf",
-        "previews": {
-            "transposed": [f"/api/jobs/{job_id}/preview/transposed/{n}" for n in range(1, len(result.preview_svgs) + 1)],
-            "original": [f"/api/jobs/{job_id}/preview/original/{n}" for n in range(1, len(result.original_svgs) + 1)],
-            "source": [f"/api/jobs/{job_id}/preview/source/1"] if result.source_png else [],
-        },
-        "musicxml_url": f"/api/jobs/{job_id}/musicxml",
-    }
+@app.post("/api/convert/chord-sheet")
+def convert_chord_sheet_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
+                                 accidentals: str = Form("auto")):
+    source = _uploaded_pdf(file, semitones, accidentals)
+    try:
+        result = convert_chord_sheet(source, semitones, accidentals)
+    except ScoreImportError as exc:
+        raise HTTPException(422, str(exc))
+    except Exception:
+        log.exception("chord sheet conversion failed")
+        raise HTTPException(500, "The chord sheet could not be converted. Please try another PDF.")
+    summary = {"chords": result.chord_count, "semitones": semitones, "warnings": []}
+    return _save_job(file.filename, semitones, summary, result.pdf, result.preview_svgs, result.source_pngs)
 
 
 @app.get("/api/jobs/{job_id}/pdf")
@@ -127,15 +162,12 @@ def get_pdf(job_id: str, download: bool = False):
 @app.get("/api/jobs/{job_id}/musicxml")
 def get_musicxml(job_id: str):
     folder = _job_dir(job_id)
+    path = folder / "score.musicxml"
+    if not path.is_file():
+        raise HTTPException(404, "MusicXML is unavailable for this export.")
     name = json.loads((folder / "meta.json").read_text())["name"]
-    return FileResponse(folder / "score.musicxml", media_type="application/vnd.recordare.musicxml+xml",
+    return FileResponse(path, media_type="application/vnd.recordare.musicxml+xml",
                         filename=f"{name}.musicxml")
-
-
-# kind -> (file extension, media type): "transposed" and "original" are SVG engravings, "source" is
-# a picture of the uploaded PDF.
-PREVIEW_KINDS = {"transposed": ("svg", "image/svg+xml"), "original": ("svg", "image/svg+xml"),
-                 "source": ("png", "image/png")}
 
 
 @app.get("/api/jobs/{job_id}/preview/{kind}/{page}")

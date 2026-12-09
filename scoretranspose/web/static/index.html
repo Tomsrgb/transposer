@@ -10,7 +10,7 @@
   <main>
     <header>
       <h1>Score Transposer</h1>
-      <p>Change the key of a score exported from MuseScore.</p>
+      <p>Transpose a MuseScore PDF or a chord sheet with lyrics.</p>
     </header>
 
     <form id="conversion-form" class="steps">
@@ -20,6 +20,13 @@
         <input id="file" type="file" accept="application/pdf,.pdf" hidden>
         <span id="drop-text">Drop a PDF here, or click to choose one</span>
       </label>
+      <div class="row">
+        <label for="input-method">Read the PDF as</label>
+        <select id="input-method">
+          <option value="score">Staff notation (MuseScore)</option>
+          <option value="chord-sheet">Chord sheet (chords above lyrics)</option>
+        </select>
+      </div>
     </section>
 
     <section class="card">
@@ -33,7 +40,7 @@
         <div id="semitones-label" class="hint"></div>
       </div>
       <div class="row">
-        <label for="accidentals">Key signatures</label>
+        <label id="accidentals-label" for="accidentals">Key signatures</label>
         <select id="accidentals" name="accidentals">
           <option value="auto">Automatic</option>
           <option value="sharps">Prefer sharps (♯)</option>
@@ -99,7 +106,7 @@
           <div id="right-pages" class="pages"></div>
         </div>
       </div>
-      <p class="hint">"As read by the tool" is the original score rebuilt from your PDF, without transposition.
+      <p id="rebuilt-preview-hint" class="hint">"As read by the tool" is the original score rebuilt from your PDF, without transposition.
         If it matches your PDF, the transposed version can be trusted.</p>
     </section>
   </main>

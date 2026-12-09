@@ -1,12 +1,14 @@
 // Plain JavaScript on purpose: no build step for the MVP.
 const $ = (id) => document.getElementById(id);
 const fileInput = $("file"), drop = $("drop"), semitones = $("semitones"), createBtn = $("create");
+const inputMethod = $("input-method"), exportSettings = $("export-settings");
 let chosenFile = null;
 let converting = false;
 
 // ---- 1. choose a file ------------------------------------------------------------------
 function setFile(file) {
   chosenFile = file;
+  $("result").hidden = true;
   $("drop-text").textContent = file ? file.name : "Drop a PDF here, or click to choose one";
   drop.classList.toggle("has-file", !!file);
   createBtn.disabled = converting || !file;
@@ -51,35 +53,53 @@ function setStatus(html, isError = false) {
 }
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-for (const range of $("export-settings").querySelectorAll("[data-unit]")) {
+for (const range of exportSettings.querySelectorAll("[data-unit]")) {
   const input = range.previousElementSibling;
   range.textContent = `${input.min}–${input.max} ${range.dataset.unit}`;
 }
+
+function refreshInputMethod() {
+  const chart = inputMethod.value === "chord-sheet";
+  $("result").hidden = true;
+  setStatus("");
+  exportSettings.hidden = chart;
+  exportSettings.disabled = chart;
+  $("accidentals-label").textContent = chart ? "Chord spelling" : "Key signatures";
+  createBtn.textContent = chart ? "Create the transposed chord sheet" : "Create the transposed score";
+}
+inputMethod.addEventListener("change", refreshInputMethod);
+refreshInputMethod();
 
 $("conversion-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!chosenFile || converting) return;
   clampSemitones();
+  const file = chosenFile;
   const form = new FormData(event.currentTarget);
-  form.set("file", chosenFile);
+  form.set("file", file);
+  const chart = inputMethod.value === "chord-sheet";
+  const endpoint = chart ? "/api/convert/chord-sheet" : "/api/convert";
 
   converting = true;
   createBtn.disabled = true;
+  inputMethod.disabled = true;
   $("result").hidden = true;
-  setStatus('<span class="spinner"></span>Creating the score… this takes a few seconds.');
+  setStatus('<span class="spinner"></span>Transposing the PDF… this takes a few seconds.');
   try {
-    const response = await fetch("/api/convert", { method: "POST", body: form });
+    const response = await fetch(endpoint, { method: "POST", body: form });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       const detail = Array.isArray(body.detail) ? body.detail.map((error) => error.msg).join(". ") : body.detail;
       throw new Error(detail || `Error ${response.status}`);
     }
-    showResult(body);
+    if (file === chosenFile) showResult(body, chart);
     setStatus("");
   } catch (err) {
-    setStatus(escapeHtml(err.message || "Something went wrong."), true);
+    const message = file === chosenFile ? escapeHtml(err.message || "Something went wrong.") : "";
+    setStatus(message, Boolean(message));
   } finally {
     converting = false;
+    inputMethod.disabled = false;
     createBtn.disabled = !chosenFile;
   }
 });
@@ -95,19 +115,25 @@ function showPages(containerId, urls, label) {
 }
 $("left-view").addEventListener("change", (e) => showPages("left-pages", previews[e.target.value], "Original score"));
 
-function showResult(r) {
+function showResult(r, chart) {
   const s = r.summary;
-  $("summary").innerHTML = [
-    `${s.bars} bars, ${s.notes} notes, shifted ${describeShift(s.semitones).toLowerCase()}`,
-    `Key signature: ${describeKeyChanges(s.key_changes)}`,
-  ].map((t) => `<li>${escapeHtml(t)}</li>`).join("");
+  const summary = chart
+    ? [`${s.chords} chord${s.chords === 1 ? "" : "s"} detected · ${describeShift(s.semitones)}`]
+    : [
+      `${s.bars} bars, ${s.notes} notes, shifted ${describeShift(s.semitones).toLowerCase()}`,
+      `Key signature: ${describeKeyChanges(s.key_changes)}`,
+    ];
+  $("summary").innerHTML = summary.map((t) => `<li>${escapeHtml(t)}</li>`).join("");
   $("warnings").innerHTML = s.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("");
   $("dl-pdf").href = `${r.pdf_url}?download=true`;
-  $("dl-xml").href = r.musicxml_url;
+  $("dl-xml").hidden = !r.musicxml_url;
+  $("dl-xml").href = r.musicxml_url || "#";
   previews = r.previews;
   $("right-title").textContent = `Transposed (${describeShift(s.semitones).toLowerCase()})`;
   const leftView = $("left-view");
   leftView.querySelector('option[value="source"]').disabled = previews.source.length === 0;
+  leftView.querySelector('option[value="original"]').hidden = previews.original.length === 0;
+  $("rebuilt-preview-hint").hidden = previews.original.length === 0;
   leftView.value = previews.source.length ? "source" : "original";
   showPages("left-pages", previews[leftView.value], "Original score");
   showPages("right-pages", previews.transposed, "Transposed score");

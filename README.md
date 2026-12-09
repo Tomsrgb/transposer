@@ -1,6 +1,6 @@
 # Score Transposer
 
-Change the key of a score exported from MuseScore and get a new PDF (notes, chords, lyrics, repeats).
+Transpose a score exported from MuseScore or a text PDF with chords above lyrics.
 Bands often find scores online that are not in the right key: load the PDF, pick the transposition, press a button.
 
 ## Quick start
@@ -11,15 +11,20 @@ pip install -e ".[web]"
 scoretranspose-web                                       # opens http://127.0.0.1:8000
 ```
 
-1. **Score**: drop the PDF (or click to choose it).
+1. **Score**: drop the PDF (or click to choose it), then choose **Staff notation (MuseScore)** or
+   **Chord sheet (chords above lyrics)**.
 2. **Transposition**: use − / + (one step = one semitone; 2 = one tone up) and optionally prefer sharps or flats.
 3. **Create**: use **Export settings** to set the title size, add space above the first staff,
    or adjust the spacing between lines of music in the PDF. The result shows the new key signature, download buttons
-   (PDF and MusicXML) and a **side-by-side comparison**:
+   (PDF and MusicXML) and a **side-by-side comparison** for staff scores:
    - left: your original PDF (or, with the drop-down, the original *as read by the tool*, rebuilt without transposition);
    - right: the transposed score, with the same bars on each line so you can check line by line.
 
    If "as read by the tool" matches your PDF, the PDF was read correctly and the transposed version can be trusted.
+
+   Chord sheets produce a selectable-text PDF and previews of the source and transposed chart. The importer looks
+   for rows of letter-name chord symbols (`Em`, `C2`, `G/B`) above the lyrics. The output keeps the source
+   word positions and skips blank pages. Staff engraving settings and MusicXML apply to staff notation.
 
 Command line, without the web app:
 
@@ -65,6 +70,7 @@ HTTP API (used by the page, usable from scripts):
 | Endpoint | Description |
 |---|---|
 | `POST /api/convert` | multipart: `file` (PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`), optional `title_size` (8–36 pt), optional `extra_title_gap` (0–11 staff spaces), optional `system_spacing` (0–24 staff spaces, default 2). Both spacing settings apply to the PDF and preview. Returns JSON with summary, preview and download URLs. |
+| `POST /api/convert/chord-sheet` | multipart: `file` (text PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`) → JSON with chord count, preview and PDF download URLs |
 | `GET /api/jobs/{id}/pdf` | the PDF (`?download=true` to force a download) |
 | `GET /api/jobs/{id}/musicxml` | the MusicXML |
 | `GET /api/jobs/{id}/preview/{kind}/{n}` | comparison pages: `kind` = `source` (PNG of your PDF), `original` (SVG, re-engraved without transposition) or `transposed` (SVG) |
@@ -73,7 +79,8 @@ Results (including your uploaded score's picture) are kept in the system temp fo
 
 ## Limitations
 
-- Input: **vector PDFs exported from MuseScore** only (no scans or photos).
+- Staff notation input: **vector PDFs exported from MuseScore**. Chord sheets require selectable text
+  and chords on separate lines above lyrics. Scans, photos, and chords embedded inline with lyrics require a different importer.
 - One page, one melody staff, treble clef, 4/4. Supported note values: sixteenth, eighth, quarter and their dotted versions, plus eighth rests. Half/whole notes, other rests, ties, slurs, triplets and flats are not read yet.
 - Chord qualities are kept as written; only roots and bass notes are transposed.
 - The layout is rebuilt, not copied: it looks like the original, but spacing and fonts differ slightly.

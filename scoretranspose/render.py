@@ -75,15 +75,17 @@ def engrave(musicxml: str, layout: LayoutOptions = DEFAULT_LAYOUT) -> List[str]:
         return [toolkit.renderToSVG(p) for p in range(1, toolkit.getPageCount() + 1)]
 
 
-def svg_pages_to_pdf(svg_pages: List[str]) -> bytes:
+def svg_pages_to_pdf(svg_pages: List[str], page_size: Optional[tuple] = A4_PT) -> bytes:
     import cairosvg
     from pypdf import PdfReader, PdfWriter
 
     writer = PdfWriter()
+    dimensions = {} if page_size is None else {
+        "output_width": page_size[0] / .75, "output_height": page_size[1] / .75,
+    }
     for svg in svg_pages:
         buf = io.BytesIO()
-        cairosvg.svg2pdf(bytestring=svg.encode(), write_to=buf,
-                         output_width=A4_PT[0] / .75, output_height=A4_PT[1] / .75)
+        cairosvg.svg2pdf(bytestring=svg.encode(), write_to=buf, **dimensions)
         buf.seek(0)
         writer.add_page(PdfReader(buf).pages[0])
     out = io.BytesIO()

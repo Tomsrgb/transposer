@@ -70,6 +70,45 @@ def test_convert_and_download():
     assert client.get(f"/api/jobs/{body['id']}/preview/other/1").status_code == 404
 
 
+def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
+    from reportlab.pdfgen import canvas
+
+    source = BytesIO()
+    chart = canvas.Canvas(source)
+    chart.setFont("Helvetica-Bold", 13)
+    chart.drawString(45, 740, "Em       C2       G/B")
+    chart.drawString(320, 740, "D       C")
+    chart.setFont("Helvetica", 12)
+    chart.drawString(45, 722, "Walk past the river")
+    chart.drawString(320, 722, "Come into the light")
+    # The left chord row shares a baseline and font with a lyric in the right column.
+    chart.drawString(45, 685, "Am      D")
+    chart.drawString(320, 685, "A song stays in this column")
+    chart.drawString(45, 667, "Voices across the river")
+    chart.drawString(320, 667, "The lyrics continue here")
+    chart.showPage()
+    chart.showPage()
+    chart.save()
+
+    original_file = {"file": ("chart.pdf", source.getvalue(), "application/pdf")}
+    response = client.post("/api/convert/chord-sheet", files=original_file, data={"semitones": "2"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["summary"]["chords"] == 7
+    assert body["musicxml_url"] is None
+    assert client.get(f"/api/jobs/{body['id']}/musicxml").status_code == 404
+    for kind in ("source", "transposed"):
+        assert len(body["previews"][kind]) == 1
+        assert client.get(body["previews"][kind][0]).status_code == 200
+    pdf = PdfReader(BytesIO(client.get(body["pdf_url"]).content))
+    assert len(pdf.pages) == 1
+    text = pdf.pages[0].extract_text()
+    for expected in ("F#m", "D2", "A/C#", "Bm", "Walk past the river", "Come into the light",
+                     "A song stays in this column"):
+        assert expected in text
+    assert post(source.getvalue()).status_code == 422
+
+
 def test_export_settings_change_the_rendered_title_and_staff_position():
     content = SAMPLE.read_bytes()
     baseline = post(content, title_size="14", extra_title_gap="0")
