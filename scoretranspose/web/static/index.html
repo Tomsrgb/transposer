@@ -13,6 +13,7 @@
       <p>Change the key of a score exported from MuseScore.</p>
     </header>
 
+    <div class="steps">
     <section class="card">
       <h2><span class="step">1</span> Score</h2>
       <label id="drop" class="drop" tabindex="0">
@@ -46,6 +47,7 @@
       <button id="create" class="primary" disabled>Create the transposed score</button>
       <div id="status" role="status" aria-live="polite"></div>
     </section>
+    </div>
 
     <section id="result" class="card" hidden>
       <h2>Result</h2>
@@ -55,7 +57,23 @@
         <a id="dl-pdf" class="button primary" href="#">Download PDF</a>
         <a id="dl-xml" class="button" href="#">Download MusicXML</a>
       </div>
-      <div id="preview" aria-label="Preview of the transposed score"></div>
+      <div class="compare">
+        <div class="pane">
+          <div class="pane-head">
+            <select id="left-view" aria-label="Which original to show">
+              <option value="source">Original (your PDF)</option>
+              <option value="original">Original, as read by the tool</option>
+            </select>
+          </div>
+          <div id="left-pages" class="pages"></div>
+        </div>
+        <div class="pane">
+          <div class="pane-head"><strong id="right-title">Transposed</strong></div>
+          <div id="right-pages" class="pages"></div>
+        </div>
+      </div>
+      <p class="hint">"As read by the tool" is the original score rebuilt from your PDF, without transposition.
+        If it matches your PDF, the transposed version can be trusted.</p>
     </section>
   </main>
   <script src="/static/app.js"></script>

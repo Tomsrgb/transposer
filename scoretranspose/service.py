@@ -8,7 +8,8 @@ from .layout import LayoutOptions
 from .model import DIVISIONS, Score
 from .musicxml import score_to_musicxml
 from .pdf_import import PdfSource, import_score
-from .render import render_score
+from .preview import rasterize_first_page
+from .render import engrave, render_score
 from .transpose import PREFER_AUTO, PREFER_FLATS, PREFER_SHARPS, transpose_score
 
 MIN_SEMITONES, MAX_SEMITONES = -11, 11
@@ -27,7 +28,9 @@ class Summary:
 class ConversionResult:
     pdf: bytes
     musicxml: str
-    preview_svgs: List[str]
+    preview_svgs: List[str]                 # the transposed score, one SVG per page
+    original_svgs: List[str]                # the original score as read, re-engraved without transposition
+    source_png: Optional[bytes]             # picture of the user's own PDF (None if it could not be drawn)
     summary: Summary
 
 
@@ -75,8 +78,11 @@ def convert(source: PdfSource, semitones: int, prefer: int = PREFER_AUTO,
     result = replace(result, subtitle=default_subtitle(semitones) if subtitle is None else subtitle)
     xml = score_to_musicxml(result, layout)
     rendered = render_score(xml, layout)
+    # Same engraving without transposition: if it matches the user's PDF, the PDF was read correctly.
+    original_xml = score_to_musicxml(replace(original, subtitle=""), layout)
     return ConversionResult(
         pdf=rendered.pdf, musicxml=xml, preview_svgs=rendered.svg_pages,
+        original_svgs=engrave(original_xml, layout), source_png=rasterize_first_page(source),
         summary=Summary(bars=len(result.measures), notes=len(result.notes), semitones=semitones,
                         key_changes=key_changes(original, result), warnings=preference_warnings(result, prefer) + bar_warnings(original)),
     )

@@ -84,7 +84,11 @@ def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
     (folder / "score.pdf").write_bytes(result.pdf)
     (folder / "score.musicxml").write_text(result.musicxml, encoding="utf-8")
     for n, svg in enumerate(result.preview_svgs, start=1):
-        (folder / f"page-{n}.svg").write_text(svg, encoding="utf-8")
+        (folder / f"transposed-{n}.svg").write_text(svg, encoding="utf-8")
+    for n, svg in enumerate(result.original_svgs, start=1):
+        (folder / f"original-{n}.svg").write_text(svg, encoding="utf-8")
+    if result.source_png:
+        (folder / "source-1.png").write_bytes(result.source_png)
     (folder / "meta.json").write_text(json.dumps({"name": _download_name(file.filename, semitones)}))
 
     s = result.summary
@@ -93,7 +97,11 @@ def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
         "summary": {"bars": s.bars, "notes": s.notes, "semitones": s.semitones,
                     "key_changes": s.key_changes, "warnings": s.warnings},
         "pdf_url": f"/api/jobs/{job_id}/pdf",
-        "preview_urls": [f"/api/jobs/{job_id}/page/{n}.svg" for n in range(1, len(result.preview_svgs) + 1)],
+        "previews": {
+            "transposed": [f"/api/jobs/{job_id}/preview/transposed/{n}" for n in range(1, len(result.preview_svgs) + 1)],
+            "original": [f"/api/jobs/{job_id}/preview/original/{n}" for n in range(1, len(result.original_svgs) + 1)],
+            "source": [f"/api/jobs/{job_id}/preview/source/1"] if result.source_png else [],
+        },
         "musicxml_url": f"/api/jobs/{job_id}/musicxml",
     }
 
@@ -114,12 +122,21 @@ def get_musicxml(job_id: str):
                         filename=f"{name}.musicxml")
 
 
-@app.get("/api/jobs/{job_id}/page/{page}.svg")
-def get_preview_page(job_id: str, page: int):
-    path = _job_dir(job_id) / f"page-{page}.svg"
+# kind -> (file extension, media type): "transposed" and "original" are SVG engravings, "source" is
+# a picture of the uploaded PDF.
+PREVIEW_KINDS = {"transposed": ("svg", "image/svg+xml"), "original": ("svg", "image/svg+xml"),
+                 "source": ("png", "image/png")}
+
+
+@app.get("/api/jobs/{job_id}/preview/{kind}/{page}")
+def get_preview(job_id: str, kind: str, page: int):
+    if kind not in PREVIEW_KINDS:
+        raise HTTPException(404, "No such preview.")
+    extension, media_type = PREVIEW_KINDS[kind]
+    path = _job_dir(job_id) / f"{kind}-{page}.{extension}"
     if not path.is_file():
         raise HTTPException(404, "No such page.")
-    return FileResponse(path, media_type="image/svg+xml")
+    return FileResponse(path, media_type=media_type)
 
 
 @app.get("/")

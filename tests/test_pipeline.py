@@ -63,6 +63,9 @@ def test_convert_produces_a_pdf():
     assert result.pdf.startswith(b"%PDF")
     assert result.summary.key_changes == [(1, 3), (0, 2)]   # 1 sharp -> 3 sharps, then C -> 2 sharps
     assert len(result.preview_svgs) == 1 and result.preview_svgs[0].lstrip().startswith("<svg")
+    assert len(result.original_svgs) == 1 and result.original_svgs != result.preview_svgs
+    assert result.source_png.startswith(b"\x89PNG")
+    assert "Transposed" not in result.original_svgs[0]            # the original side has no subtitle
     assert "Transposed +2 semitones" in result.musicxml
 
 

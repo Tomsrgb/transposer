@@ -13,7 +13,11 @@ scoretranspose-web                                       # opens http://127.0.0.
 
 1. **Score**: drop the PDF (or click to choose it).
 2. **Transposition**: use − / + (one step = one semitone; 2 = one tone up) and optionally prefer sharps or flats.
-3. **Create**: the result shows a preview, the new key signature, and download buttons (PDF and MusicXML).
+3. **Create**: the result shows the new key signature, download buttons (PDF and MusicXML) and a **side-by-side comparison**:
+   - left: your original PDF (or, with the drop-down, the original *as read by the tool*, rebuilt without transposition);
+   - right: the transposed score, with the same bars on each line so you can check line by line.
+
+   If "as read by the tool" matches your PDF, the PDF was read correctly and the transposed version can be trusted.
 
 Command line, without the web app:
 
@@ -39,9 +43,10 @@ PDF ──pdf_import──▶ Score ──transpose──▶ Score ──musicxm
 | `music.py` | Spelling and transposition maths, chord parsing/formatting | model |
 | `pdf_import.py` | MuseScore vector PDF → `Score` (the only module that knows the PDF) | model, music |
 | `transpose.py` | `Score` → new `Score` (pure function, input untouched) | model, music |
+| `preview.py` | Picture of the user's original PDF (PDFium) for the comparison | pdf_import |
 | `layout.py` | `LayoutOptions` (title/subtitle/credit sizes, scale) | nothing |
 | `musicxml.py` | `Score` → MusicXML | model, layout |
-| `render.py` | MusicXML → PDF + SVG pages (Verovio + cairosvg) | layout |
+| `render.py` | MusicXML → SVG pages (`engrave`) and PDF (Verovio + cairosvg) | layout |
 | `service.py` | `convert(pdf, semitones, ...)`: the one use case, shared by CLI and web | all of the above |
 | `cli.py`, `web/app.py` | Thin adapters (command line, HTTP) | service |
 | `web/static/` | Plain HTML/CSS/JS front end, no build step | HTTP API |
@@ -60,9 +65,9 @@ HTTP API (used by the page, usable from scripts):
 | `POST /api/convert` | multipart: `file` (PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`) → JSON with summary, preview and download URLs |
 | `GET /api/jobs/{id}/pdf` | the PDF (`?download=true` to force a download) |
 | `GET /api/jobs/{id}/musicxml` | the MusicXML |
-| `GET /api/jobs/{id}/page/{n}.svg` | preview page |
+| `GET /api/jobs/{id}/preview/{kind}/{n}` | comparison pages: `kind` = `source` (PNG of your PDF), `original` (SVG, re-engraved without transposition) or `transposed` (SVG) |
 
-Results are kept in the system temp folder for one hour, then deleted.
+Results (including your uploaded score's picture) are kept in the system temp folder for one hour, then deleted.
 
 ## Limitations
 
@@ -77,5 +82,6 @@ Results are kept in the system temp folder for one hour, then deleted.
 
 1. Layout settings in the page: space between title and score, subtitle, title/subtitle size (`LayoutOptions`).
 2. More notation in the importer (all note values and rests, ties, flats, other time signatures, several pages).
-3. Optional in-browser rendering (Verovio WebAssembly) for an instant preview while changing the transposition.
-4. Light editing (notes, lyrics) on top of the `Score` model; heavy editing via the MusicXML export in MuseScore.
+3. Highlight differences between the two sides and synchronise scrolling.
+4. Optional in-browser rendering (Verovio WebAssembly) for an instant preview while changing the transposition.
+5. Light editing (notes, lyrics) on top of the `Score` model; heavy editing via the MusicXML export in MuseScore.

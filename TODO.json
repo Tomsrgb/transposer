@@ -5,7 +5,7 @@
       "id": "26682cbc-0853-4cc9-a70f-5870ba62e859",
       "title": "Add minimal UI to avoid comand line",
       "description": "",
-      "status": "todo",
+      "status": "in_progress",
       "color": "#072c5a",
       "order": 0
     },
@@ -26,5 +26,5 @@
       "order": 0
     }
   ],
-  "updatedAt": "2026-12-08T22:27:56.901Z"
+  "updatedAt": "2026-12-09T22:10:13.338Z"
 }

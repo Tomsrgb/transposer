@@ -73,6 +73,17 @@ createBtn.addEventListener("click", async () => {
   }
 });
 
+let previews = null;
+function showPages(containerId, urls, label) {
+  $(containerId).replaceChildren(...urls.map((url, i) => {
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = `${label}, page ${i + 1}`;
+    return img;
+  }));
+}
+$("left-view").addEventListener("change", (e) => showPages("left-pages", previews[e.target.value], "Original score"));
+
 function showResult(r) {
   const s = r.summary;
   $("summary").innerHTML = [
@@ -82,12 +93,13 @@ function showResult(r) {
   $("warnings").innerHTML = s.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("");
   $("dl-pdf").href = `${r.pdf_url}?download=true`;
   $("dl-xml").href = r.musicxml_url;
-  $("preview").replaceChildren(...r.preview_urls.map((url, i) => {
-    const img = document.createElement("img");
-    img.src = url;
-    img.alt = `Transposed score, page ${i + 1}`;
-    return img;
-  }));
+  previews = r.previews;
+  $("right-title").textContent = `Transposed (${describeShift(s.semitones).toLowerCase()})`;
+  const leftView = $("left-view");
+  leftView.querySelector('option[value="source"]').disabled = previews.source.length === 0;
+  leftView.value = previews.source.length ? "source" : "original";
+  showPages("left-pages", previews[leftView.value], "Original score");
+  showPages("right-pages", previews.transposed, "Transposed score");
   $("result").hidden = false;
   $("result").scrollIntoView({ behavior: "smooth", block: "start" });
 }

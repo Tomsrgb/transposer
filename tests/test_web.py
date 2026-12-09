@@ -31,8 +31,13 @@ def test_convert_and_download():
     assert "inline" in client.get(body["pdf_url"]).headers["content-disposition"]
     assert client.get(body["musicxml_url"]).text.startswith("<?xml")
     assert body["summary"]["key_changes"] == [[1, 3], [0, 2]]
-    assert client.get(body["preview_urls"][0]).headers["content-type"] == "image/svg+xml"
-    assert client.get(f"/api/jobs/{body['id']}/page/9.svg").status_code == 404
+    previews = body["previews"]
+    assert client.get(previews["transposed"][0]).headers["content-type"] == "image/svg+xml"
+    assert client.get(previews["original"][0]).headers["content-type"] == "image/svg+xml"
+    source = client.get(previews["source"][0])
+    assert source.headers["content-type"] == "image/png" and source.content.startswith(b"\x89PNG")
+    assert client.get(f"/api/jobs/{body['id']}/preview/transposed/9").status_code == 404
+    assert client.get(f"/api/jobs/{body['id']}/preview/other/1").status_code == 404
 
 
 @pytest.mark.parametrize("kwargs,status", [

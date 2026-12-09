@@ -7,7 +7,7 @@ name = "scoretranspose"
 version = "0.2.0"
 description = "Transpose MuseScore PDF scores into a new key and export a new PDF"
 requires-python = ">=3.9"
-dependencies = ["pdfplumber", "verovio", "cairosvg", "pypdf"]
+dependencies = ["pdfplumber", "verovio", "cairosvg", "pypdf", "pypdfium2", "pillow"]
 
 [project.optional-dependencies]
 web = ["fastapi", "uvicorn[standard]", "python-multipart"]
