@@ -56,7 +56,7 @@ PDF ──pdf_import──▶ Score ──transpose──▶ Score ──musicxm
 Decisions that keep the door open for editing:
 
 - **The `Score` is the document, not the PDF.** The PDF is read once. Editing a note or a lyric later means changing the `Score` (events have stable ids such as `m3e2`) and rendering again.
-- **Layout is separate from content.** Space between title and music, subtitle text and size, page scale: they belong in `LayoutOptions`, so adding them touches `layout.py`, the MusicXML credits/render options and one form, never the importer or transposition.
+- **Layout is separate from content.** Define engraving defaults in `LayoutOptions` and apply them in the MusicXML writer or renderer. To expose a numeric setting on the web, declare its form field in `_export_layout` and add the matching named HTML input. The browser submits named inputs automatically, and the web tests check that their limits and defaults match the API. The rebuilt original uses `LayoutOptions.for_original_preview()`.
 - **MusicXML is the exchange format.** The download already lets you open the transposed score in MuseScore for any manual change.
 - **Pure functions and a thin service layer.** No global state except Verovio's render lock, so everything is easy to test.
 

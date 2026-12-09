@@ -16,11 +16,11 @@ import webbrowser
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from ..layout import DEFAULT_SYSTEM_SPACING, LayoutOptions
+from ..layout import DEFAULT_LAYOUT, LayoutOptions
 from ..pdf_import import ScoreImportError
 from ..service import MAX_SEMITONES, MIN_SEMITONES, convert
 from ..transpose import PREFER_AUTO, PREFER_FLATS, PREFER_SHARPS
@@ -58,12 +58,17 @@ def _download_name(original: str, semitones: int) -> str:
 
 
 # --- API ------------------------------------------------------------------------------------
+def _export_layout(
+    title_size: Optional[int] = Form(DEFAULT_LAYOUT.title_size, ge=8, le=36),
+    extra_title_gap: int = Form(DEFAULT_LAYOUT.extra_title_gap, ge=0, le=11),
+    system_spacing: int = Form(DEFAULT_LAYOUT.system_spacing, ge=0, le=24),
+) -> LayoutOptions:
+    return LayoutOptions(title_size=title_size, extra_title_gap=extra_title_gap, system_spacing=system_spacing)
+
+
 @app.post("/api/convert")
 def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
-                     accidentals: str = Form("auto"),
-                     title_size: Optional[int] = Form(None, ge=8, le=36),
-                     extra_title_gap: int = Form(0, ge=0, le=11),
-                     system_spacing: int = Form(DEFAULT_SYSTEM_SPACING, ge=0, le=24)):
+                     accidentals: str = Form("auto"), layout: LayoutOptions = Depends(_export_layout)):
     if not MIN_SEMITONES <= semitones <= MAX_SEMITONES:
         raise HTTPException(422, f"The transposition must be between {MIN_SEMITONES} and {MAX_SEMITONES} semitones.")
     if accidentals not in PREFER:
@@ -75,7 +80,6 @@ def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
         raise HTTPException(422, "Please choose a PDF file.")
 
     try:
-        layout = LayoutOptions(title_size=title_size, extra_title_gap=extra_title_gap, system_spacing=system_spacing)
         result = convert(io.BytesIO(data), semitones, PREFER[accidentals], layout=layout)
     except ScoreImportError as exc:
         raise HTTPException(422, str(exc))

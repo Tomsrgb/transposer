@@ -4,14 +4,15 @@ from __future__ import annotations
 from typing import List
 from xml.sax.saxutils import escape
 
-from .layout import LayoutOptions
+from .layout import DEFAULT_LAYOUT, LayoutOptions
 from .model import DIVISIONS, NOTE_TYPE_BY_VALUE, Event, Measure, Score
 from .music import LETTERS, format_chord, key_alter
 
 _ACCIDENTAL = {0: "natural", 1: "sharp", 2: "double-sharp", -1: "flat", -2: "flat-flat"}
+_DEFAULT_TITLE_SIZE = 22
 
 
-def score_to_musicxml(score: Score, layout: LayoutOptions = LayoutOptions()) -> str:
+def score_to_musicxml(score: Score, layout: LayoutOptions = DEFAULT_LAYOUT) -> str:
     out: List[str] = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" '
@@ -22,7 +23,7 @@ def score_to_musicxml(score: Score, layout: LayoutOptions = LayoutOptions()) -> 
         f'<creator type="lyricist">{escape(score.lyricist)}</creator>'
         f'<creator type="composer">{escape(score.composer)}</creator></identification>',
     ]
-    title_size = 22 if layout.title_size is None else layout.title_size
+    title_size = _DEFAULT_TITLE_SIZE if layout.title_size is None else layout.title_size
     credits = [("title", score.title, "center", title_size),
                ("subtitle", score.subtitle, "center", layout.subtitle_size),
                ("lyricist", score.lyricist, "left", layout.credit_size),

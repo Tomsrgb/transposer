@@ -2,13 +2,14 @@
 const $ = (id) => document.getElementById(id);
 const fileInput = $("file"), drop = $("drop"), semitones = $("semitones"), createBtn = $("create");
 let chosenFile = null;
+let converting = false;
 
 // ---- 1. choose a file ------------------------------------------------------------------
 function setFile(file) {
   chosenFile = file;
   $("drop-text").textContent = file ? file.name : "Drop a PDF here, or click to choose one";
   drop.classList.toggle("has-file", !!file);
-  createBtn.disabled = !file;
+  createBtn.disabled = converting || !file;
 }
 fileInput.addEventListener("change", () => setFile(fileInput.files[0] || null));
 drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
@@ -50,17 +51,19 @@ function setStatus(html, isError = false) {
 }
 const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-createBtn.addEventListener("click", async () => {
-  if (!chosenFile) return;
-  const form = new FormData();
-  form.append("file", chosenFile);
-  form.append("semitones", clampSemitones());
-  form.append("accidentals", $("accidentals").value);
-  for (const input of $("export-settings").elements) {
-    if (!input.reportValidity()) return;
-    if (input.value !== "") form.append(input.name, input.value);
-  }
+for (const range of $("export-settings").querySelectorAll("[data-unit]")) {
+  const input = range.previousElementSibling;
+  range.textContent = `${input.min}–${input.max} ${range.dataset.unit}`;
+}
 
+$("conversion-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!chosenFile || converting) return;
+  clampSemitones();
+  const form = new FormData(event.currentTarget);
+  form.set("file", chosenFile);
+
+  converting = true;
   createBtn.disabled = true;
   $("result").hidden = true;
   setStatus('<span class="spinner"></span>Creating the score… this takes a few seconds.');
@@ -76,6 +79,7 @@ createBtn.addEventListener("click", async () => {
   } catch (err) {
     setStatus(escapeHtml(err.message || "Something went wrong."), true);
   } finally {
+    converting = false;
     createBtn.disabled = !chosenFile;
   }
 });

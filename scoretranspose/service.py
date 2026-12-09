@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import List, Optional, Tuple
 
-from .layout import DEFAULT_SYSTEM_SPACING, LayoutOptions
+from .layout import DEFAULT_LAYOUT, LayoutOptions
 from .model import DIVISIONS, Score
 from .musicxml import score_to_musicxml
 from .pdf_import import PdfSource, import_score
@@ -69,7 +69,7 @@ def default_subtitle(semitones: int) -> str:
 
 
 def convert(source: PdfSource, semitones: int, prefer: int = PREFER_AUTO,
-            layout: LayoutOptions = LayoutOptions(), subtitle: Optional[str] = None) -> ConversionResult:
+            layout: LayoutOptions = DEFAULT_LAYOUT, subtitle: Optional[str] = None) -> ConversionResult:
     """PDF -> transposed PDF + MusicXML.  subtitle=None writes an automatic one, "" writes none."""
     if not MIN_SEMITONES <= semitones <= MAX_SEMITONES:
         raise ValueError(f"semitones must be between {MIN_SEMITONES} and {MAX_SEMITONES}")
@@ -79,7 +79,7 @@ def convert(source: PdfSource, semitones: int, prefer: int = PREFER_AUTO,
     xml = score_to_musicxml(result, layout)
     rendered = render_score(xml, layout)
     # Same engraving without transposition: if it matches the user's PDF, the PDF was read correctly.
-    original_layout = replace(layout, title_size=None, extra_title_gap=0, system_spacing=DEFAULT_SYSTEM_SPACING)
+    original_layout = layout.for_original_preview()
     original_xml = score_to_musicxml(replace(original, subtitle=""), original_layout)
     return ConversionResult(
         pdf=rendered.pdf, musicxml=xml, preview_svgs=rendered.svg_pages,

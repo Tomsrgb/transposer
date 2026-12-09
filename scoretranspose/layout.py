@@ -15,3 +15,14 @@ class LayoutOptions:
     scale: int = 70             # Verovio scale in percent
     extra_title_gap: int = 0    # staff spaces below the header
     system_spacing: int = DEFAULT_SYSTEM_SPACING  # minimum gap in staff spaces
+
+    def for_original_preview(self) -> LayoutOptions:
+        """Retain shared engraving settings for the rebuilt original."""
+        return LayoutOptions(
+            subtitle_size=self.subtitle_size,
+            credit_size=self.credit_size,
+            scale=self.scale,
+        )
+
+
+DEFAULT_LAYOUT = LayoutOptions()

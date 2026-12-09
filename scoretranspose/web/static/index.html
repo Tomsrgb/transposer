@@ -13,7 +13,7 @@
       <p>Change the key of a score exported from MuseScore.</p>
     </header>
 
-    <div class="steps">
+    <form id="conversion-form" class="steps">
     <section class="card">
       <h2><span class="step">1</span> Score</h2>
       <label id="drop" class="drop" tabindex="0">
@@ -27,14 +27,14 @@
       <div class="row">
         <div class="stepper">
           <button type="button" id="minus" aria-label="One semitone down">−</button>
-          <input id="semitones" type="number" min="-11" max="11" step="1" value="2" aria-label="Semitones">
+          <input id="semitones" name="semitones" type="number" min="-11" max="11" step="1" value="2" aria-label="Semitones">
           <button type="button" id="plus" aria-label="One semitone up">+</button>
         </div>
         <div id="semitones-label" class="hint"></div>
       </div>
       <div class="row">
         <label for="accidentals">Key signatures</label>
-        <select id="accidentals">
+        <select id="accidentals" name="accidentals">
           <option value="auto">Automatic</option>
           <option value="sharps">Prefer sharps (♯)</option>
           <option value="flats">Prefer flats (♭)</option>
@@ -51,7 +51,7 @@
           <div class="export-field">
             <input id="title-size" name="title_size" type="number" min="8" max="36" step="1" placeholder="Default"
                    aria-describedby="title-size-range">
-            <span id="title-size-range" class="hint">8–36 pt</span>
+            <span id="title-size-range" class="hint" data-unit="pt"></span>
           </div>
         </div>
         <div class="row">
@@ -59,7 +59,7 @@
           <div class="export-field">
             <input id="extra-title-gap" name="extra_title_gap" type="number" min="0" max="11" step="1" value="0"
                    aria-describedby="extra-title-gap-range" required>
-            <span id="extra-title-gap-range" class="hint">0–11 staff spaces</span>
+            <span id="extra-title-gap-range" class="hint" data-unit="staff spaces"></span>
           </div>
         </div>
         <div class="row">
@@ -67,14 +67,14 @@
           <div class="export-field">
             <input id="system-spacing" name="system_spacing" type="number" min="0" max="24" step="1" value="2"
                    aria-describedby="system-spacing-range" required>
-            <span id="system-spacing-range" class="hint">0–24 staff spaces</span>
+            <span id="system-spacing-range" class="hint" data-unit="staff spaces"></span>
           </div>
         </div>
       </fieldset>
-      <button id="create" class="primary" disabled>Create the transposed score</button>
+      <button id="create" type="submit" class="primary" disabled>Create the transposed score</button>
       <div id="status" role="status" aria-live="polite"></div>
     </section>
-    </div>
+    </form>
 
     <section id="result" class="card" hidden>
       <h2>Result</h2>

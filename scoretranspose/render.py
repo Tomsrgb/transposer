@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import List, Optional
 from xml.dom.minidom import parseString
 
-from .layout import DEFAULT_SYSTEM_SPACING, LayoutOptions
+from .layout import DEFAULT_LAYOUT, LayoutOptions
 
 A4_PT = (595, 842)
 _LOCK = threading.Lock()   # Verovio keeps global state: engrave one score at a time
@@ -45,20 +45,27 @@ def _set_title_size(mei: str, points: int) -> Optional[str]:
     return None
 
 
-def engrave(musicxml: str, layout: LayoutOptions = LayoutOptions()) -> List[str]:
-    """MusicXML -> one SVG string per page."""
-    custom_spacing = layout.extra_title_gap or layout.system_spacing != DEFAULT_SYSTEM_SPACING
+def _engraving_options(layout: LayoutOptions) -> dict:
+    custom_spacing = (
+        layout.extra_title_gap != DEFAULT_LAYOUT.extra_title_gap
+        or layout.system_spacing != DEFAULT_LAYOUT.system_spacing
+    )
     # Keep the original system breaks and let Verovio paginate customized layouts.
     breaks = "line" if custom_spacing or layout.title_size is not None else "encoded"
+    return {
+        "pageWidth": 2100, "pageHeight": 2970, "scale": layout.scale, "breaks": breaks,
+        "header": "auto", "footer": "none", "lyricSize": 4.2,
+        "bottomMarginHeader": 2 + 2 * layout.extra_title_gap,
+        "spacingSystem": 2 * layout.system_spacing,
+        "pageMarginLeft": 120, "pageMarginRight": 120, "pageMarginTop": 100, "pageMarginBottom": 100,
+    }
+
+
+def engrave(musicxml: str, layout: LayoutOptions = DEFAULT_LAYOUT) -> List[str]:
+    """MusicXML -> one SVG string per page."""
     with _LOCK:
         toolkit = _new_toolkit()
-        toolkit.setOptions({
-            "pageWidth": 2100, "pageHeight": 2970, "scale": layout.scale, "breaks": breaks,
-            "header": "auto", "footer": "none", "lyricSize": 4.2,
-            "bottomMarginHeader": 2 + 2 * layout.extra_title_gap,
-            "spacingSystem": 2 * layout.system_spacing,
-            "pageMarginLeft": 120, "pageMarginRight": 120, "pageMarginTop": 100, "pageMarginBottom": 100,
-        })
+        toolkit.setOptions(_engraving_options(layout))
         if not toolkit.loadData(musicxml):
             raise RuntimeError("The score could not be engraved.")
         if layout.title_size is not None:
@@ -84,6 +91,6 @@ def svg_pages_to_pdf(svg_pages: List[str]) -> bytes:
     return out.getvalue()
 
 
-def render_score(musicxml: str, layout: LayoutOptions = LayoutOptions()) -> Rendered:
+def render_score(musicxml: str, layout: LayoutOptions = DEFAULT_LAYOUT) -> Rendered:
     pages = engrave(musicxml, layout)
     return Rendered(pdf=svg_pages_to_pdf(pages), svg_pages=pages)

@@ -1,4 +1,5 @@
 """Tests of the HTTP API."""
+from html.parser import HTMLParser
 from io import BytesIO
 from pathlib import Path
 from xml.etree import ElementTree
@@ -23,8 +24,34 @@ def test_index_and_static_files():
     assert client.get("/static/app.js").status_code == 200
 
 
+def test_export_fields_match_the_api_constraints():
+    class ExportInputs(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.fields = {}
+
+        def handle_starttag(self, tag, attrs):
+            attributes = dict(attrs)
+            if tag == "input" and attributes.get("aria-describedby", "").endswith("-range"):
+                self.fields[attributes["name"]] = attributes
+
+    html = ExportInputs()
+    html.feed(client.get("/").text)
+    spec = client.get("/openapi.json").json()
+    body = spec["paths"]["/api/convert"]["post"]["requestBody"]
+    schema_name = body["content"]["multipart/form-data"]["schema"]["$ref"].rsplit("/", 1)[-1]
+    properties = spec["components"]["schemas"][schema_name]["properties"]
+    assert set(html.fields) == set(properties) - {"file", "semitones", "accidentals"}
+    for name, field in html.fields.items():
+        schema = properties[name]
+        bounds = next(item for item in schema.get("anyOf", [schema]) if item["type"] == "integer")
+        assert int(field["min"]) == bounds["minimum"]
+        assert int(field["max"]) == bounds["maximum"]
+        assert field.get("value", "") == str(schema.get("default", ""))
+
+
 def test_convert_and_download():
-    r = post(SAMPLE.read_bytes(), "2", name="Noël des enfants.pdf")
+    r = post(SAMPLE.read_bytes(), "2", name="Noël des enfants.pdf", title_size="")
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["summary"]["bars"] == 18 and body["summary"]["warnings"] == []
@@ -50,8 +77,8 @@ def test_export_settings_change_the_rendered_title_and_staff_position():
     customized = post(content, title_size="26", extra_title_gap="5")
     assert baseline.status_code == resized.status_code == customized.status_code == 200
 
-    def preview_metrics(response):
-        url = response.json()["previews"]["transposed"][0]
+    def preview_metrics(response, kind="transposed"):
+        url = response.json()["previews"][kind][0]
         svg = ElementTree.fromstring(client.get(url).content)
         title = next(span for span in svg.iterfind(".//{*}tspan") if span.text == "Noël des enfants du monde")
         staff_line = svg.find('.//{*}g[@class="staff"]/{*}path')
@@ -62,6 +89,7 @@ def test_export_settings_change_the_rendered_title_and_staff_position():
     custom_size, custom_staff_y = preview_metrics(customized)
     assert custom_size == resized_size > baseline_size
     assert custom_staff_y > resized_staff_y
+    assert preview_metrics(customized, "original") == preview_metrics(baseline, "original")
     body = customized.json()
     assert client.get(body["pdf_url"]).content.startswith(b"%PDF")
     musicxml = ElementTree.fromstring(client.get(body["musicxml_url"]).content)
