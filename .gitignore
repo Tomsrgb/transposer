@@ -10,3 +10,4 @@ build/
 *.log
 *.pdf
 scoretranspose.egg-info
+TODO.json
