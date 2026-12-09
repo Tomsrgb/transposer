@@ -85,13 +85,14 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
 
     source = BytesIO()
     chart = canvas.Canvas(source)
-    chart.setFont("Helvetica", 18)
+    chart.setFont("Helvetica", 12)
     chart.drawString(45, 785, "Verse")
     chart.setFont("Helvetica-Bold", 13)
     chart.drawString(45, 740, "Em       C2       G/B")
     chart.drawString(320, 740, "D       C")
     chart.setFont("Helvetica", 12)
     chart.drawString(45, 722, "Walk past the river")
+    chart.drawString(45, 704, "Unaccompanied words")
     chart.drawString(320, 722, "Come into the light")
     # The left chord row shares a baseline and font with a lyric in the right column.
     chart.drawString(45, 685, "Am      D")
@@ -131,7 +132,8 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
     words = {element.text: element.attrib for element in svg.findall("{*}text")}
     assert (words["F#m"]["font-size"], words["F#m"]["fill"]) == ("24", "#5600aa")
     assert (words["Walk"]["font-size"], words["Walk"]["fill"]) == ("22", "#006633")
-    assert (words["Verse"]["font-size"], words["Verse"]["fill"]) == ("18", "#000000")
+    assert (words["Verse"]["font-size"], words["Verse"]["fill"]) == ("12", "#000000")
+    assert (words["Unaccompanied"]["font-size"], words["Unaccompanied"]["fill"]) == ("22", "#006633")
     assert float(words["Walk"]["y"]) - float(words["F#m"]["y"]) > 18
     styled_pdf = PdfReader(BytesIO(client.get(styled_body["pdf_url"]).content))
     assert "F#m" in styled_pdf.pages[0].extract_text()

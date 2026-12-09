@@ -77,35 +77,38 @@ def _transpose_symbol(text: str, chord: Match[str], shift: int, prefer: str) -> 
     return shift_note(chord["root"]) + quality + bass
 
 
-def _chord_runs(row: List[_Word]) -> Iterator[List[_Word]]:
-    """Split mixed rows at gutters so lyrics in another column don't mask a chord row."""
-    words = sorted((word for word in row if word.text not in _MARKERS), key=lambda word: word.x)
-    if words and all(word.chord for word in words):
-        yield words
-        return
-
+def _split_at_gutters(words: List[_Word]) -> Iterator[List[_Word]]:
     section: List[_Word] = []
-    for word in words:
+    for word in sorted(words, key=lambda word: word.x):
         if section and word.x - section[-1].right > word.size * 2:
-            if all(item.chord for item in section):
-                yield section
+            yield section
             section = []
         section.append(word)
-    if section and all(word.chord for word in section):
+    if section:
         yield section
 
 
-def _detect_text(words: List[_Word]) -> Tuple[Set[_Word], Set[Tuple[str, float, str]]]:
-    """Find chords and the styles of the lyric text just below them."""
+def _chord_runs(row: List[_Word]) -> Iterator[List[_Word]]:
+    """Split mixed rows at gutters so lyrics in another column don't mask a chord row."""
+    words = [word for word in row if word.text not in _MARKERS]
+    if words and all(word.chord for word in words):
+        yield words
+        return
+    yield from (section for section in _split_at_gutters(words) if all(word.chord for word in section))
+
+
+def _detect_text(words: List[_Word]) -> Tuple[Set[_Word], Set[_Word]]:
+    """Find chords and the lyric words that confirm their position above the text."""
     by_style = defaultdict(list)
     for word in words:
         by_style[word.style].append(word)
     lyrics = [word for word in words if word.chord is None and word.text not in _MARKERS]
     chords = set()
-    lyric_styles = set()
+    anchors = set()
     for styled_words in by_style.values():
         for row in cluster_objects(styled_words, lambda word: word.top, tolerance=1):
             for candidates in _chord_runs(row):
+                nearby = set()
                 for word in candidates:
                     nearest = min(
                         (lyric for lyric in lyrics
@@ -114,10 +117,37 @@ def _detect_text(words: List[_Word]) -> Tuple[Set[_Word], Set[Tuple[str, float, 
                         key=lambda lyric: (lyric.top - word.top, abs(lyric.x - word.x)),
                         default=None,
                     )
-                    if nearest:
-                        lyric_styles.add(nearest.style)
-                        chords.update(candidates)
-    return chords, lyric_styles
+                    if nearest is not None:
+                        nearby.add(nearest)
+                if nearby:
+                    anchors.update(nearby)
+                    chords.update(candidates)
+    return chords, anchors
+
+
+def _lyric_words(words: List[_Word], chords: Set[_Word], anchors: Set[_Word]) -> Set[_Word]:
+    """Include anchored lyric lines and nearby continuations in the same column."""
+    text = [word for word in words if word not in chords and word.text not in _MARKERS]
+    lines = [
+        line for row in cluster_objects(text, lambda word: word.baseline, tolerance=1)
+        for line in _split_at_gutters(row)
+    ]
+    lyric_styles = {word.style for word in anchors}
+    lyric_lines = [line for line in lines if anchors.intersection(line)]
+    continuations = [
+        line for line in lines
+        if not anchors.intersection(line) and any(word.style in lyric_styles for word in line)
+    ]
+    # A lyric line without chords can continue a nearby line. Follow consecutive lines down the page.
+    for line in continuations:
+        start = line[0]
+        if any(
+            1 < start.baseline - previous[0].baseline <= start.size * 2
+            and start.x < previous[-1].right and previous[0].x < line[-1].right
+            for previous in lyric_lines
+        ):
+            lyric_lines.append(line)
+    return {word for line in lyric_lines for word in line}
 
 
 def _color(value):
@@ -229,7 +259,8 @@ def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
             words = _read_words(page)
             if not words:
                 continue
-            chords, lyric_styles = _detect_text(words)
+            chords, anchors = _detect_text(words)
+            lyrics = _lyric_words(words, chords, anchors) if layout.lyric_color or layout.lyric_size else set()
             replacements = {
                 word: _transpose_symbol(word.text, word.chord, semitones, prefer)
                 for word in chords if word.chord is not None
@@ -238,7 +269,7 @@ def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
             for word in words:
                 if word in chords:
                     styles[word] = _TextStyle(layout.chord_size or word.size, layout.chord_color or word.color)
-                elif word.style in lyric_styles:
+                elif word in lyrics:
                     styles[word] = _TextStyle(layout.lyric_size or word.size, layout.lyric_color or word.color)
                 else:
                     styles[word] = _TextStyle(word.size, word.color)
