@@ -18,13 +18,16 @@ def transpose_score(score: Score, semitones: int, prefer: int = PREFER_AUTO) -> 
     dfifths = choose_dfifths(score.key_signatures(), semitones, prefer)
     measures = []
     for m in score.measures:
-        events = [
+        staves = tuple([
             replace(
                 e,
                 pitch=None if e.pitch is None else transpose_pitch(e.pitch, semitones, dfifths),
                 chords=[transpose_chord(c, semitones, dfifths) for c in e.chords],
             )
-            for e in m.events
-        ]
-        measures.append(replace(m, key_fifths=m.key_fifths + dfifths, events=events))
+            for e in staff
+        ] for staff in m.staves)
+        measures.append(replace(m, key_fifths=m.key_fifths + dfifths,
+                                events=staves[0], other_staves=staves[1:], chord_changes=tuple(
+                                    replace(change, chord=transpose_chord(change.chord, semitones, dfifths))
+                                    for change in m.chord_changes)))
     return replace(score, measures=measures)

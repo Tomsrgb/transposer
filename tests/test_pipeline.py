@@ -1,9 +1,10 @@
 """End-to-end tests on the example score (Noël des enfants du monde)."""
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
-from scoretranspose.model import Pitch
+from scoretranspose.model import Chord, ChordChange, Event, Measure, Pitch, Score
 from scoretranspose.musicxml import score_to_musicxml
 from scoretranspose.pdf_import import ScoreImportError, import_score
 from scoretranspose.service import bar_warnings, convert
@@ -94,3 +95,24 @@ def test_rendering_works_from_a_worker_thread():
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(1) as pool, open(SAMPLE, "rb") as f:
         assert pool.submit(convert, f, 2).result().pdf.startswith(b"%PDF")
+
+
+def test_multistaff_export_keeps_bass_and_chord_onsets():
+    melody = Event("melody", 32, pitch=Pitch(1, 0, 4))
+    bass = Event("bass", 32, pitch=Pitch(6, -1, 2))
+    first = Measure(1, 0, -1, [melody])
+    second = Measure(1, 1, -1, [melody], starts_page=True, clefs=("G", "F"),
+                     other_staves=([bass],), chord_changes=(ChordChange(1, 16, Chord(5, quality="7")),))
+    score = transpose_score(Score(measures=[first, second]), 2)
+    assert score.notes[-1].pitch == Pitch(0, 0, 3)
+    assert bar_warnings(score) == []
+
+    measures = ElementTree.fromstring(score_to_musicxml(score)).findall("part/measure")
+    assert measures[0].findtext("attributes/staves") == "2"
+    assert measures[0].find("attributes/staff-details[@number='2']").get("print-object") == "no"
+    assert measures[1].find("attributes/staff-details[@number='2']").get("print-object") == "yes"
+    assert measures[1].find("print").get("new-page") == "yes"
+    assert measures[1].findtext("backup/duration") == "32"
+    assert measures[1].findtext("direction/offset") == "16"
+    assert measures[1].findtext("direction/direction-type/words") == "Si7"
+    assert [note.findtext("staff") for note in measures[1].findall("note")] == ["1", "2"]

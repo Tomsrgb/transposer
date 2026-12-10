@@ -61,11 +61,14 @@ def _engraving_options(layout: LayoutOptions) -> dict:
     }
 
 
-def engrave(musicxml: str, layout: LayoutOptions = DEFAULT_LAYOUT) -> List[str]:
+def engrave(musicxml: str, layout: LayoutOptions = DEFAULT_LAYOUT, *, multi_staff: bool = False) -> List[str]:
     """MusicXML -> one SVG string per page."""
     with _LOCK:
         toolkit = _new_toolkit()
-        toolkit.setOptions(_engraving_options(layout))
+        options = _engraving_options(layout)
+        if multi_staff:
+            options["spacingStaff"] = 8
+        toolkit.setOptions(options)
         if not toolkit.loadData(musicxml):
             raise RuntimeError("The score could not be engraved.")
         if layout.title_size is not None:

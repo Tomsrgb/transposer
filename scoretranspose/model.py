@@ -38,6 +38,20 @@ class Chord:
 
 
 @dataclass(frozen=True)
+class ChordChange:
+    staff: int
+    offset: int
+    chord: Chord
+
+
+@dataclass(frozen=True)
+class StaffMark:
+    staff: int
+    text: str
+    boxed: bool = False
+
+
+@dataclass(frozen=True)
 class Lyric:
     text: str
     syllabic: str  # "single" | "begin" | "middle" | "end"
@@ -53,6 +67,8 @@ class Event:
     chords: List[Chord] = field(default_factory=list)       # chord symbols shown above it
     lyrics: Dict[int, Lyric] = field(default_factory=dict)  # verse number -> lyric
     beams: Tuple[Tuple[int, str], ...] = ()                 # (level, "begin"|"continue"|"end"|...)
+    tie_start: bool = False
+    tie_stop: bool = False
 
     @property
     def is_rest(self) -> bool:
@@ -72,6 +88,16 @@ class Measure:
     starts_system: bool = False
     repeat_start: bool = False
     repeat_end: bool = False
+    starts_page: bool = False
+    clefs: Tuple[str, ...] = ("G",)
+    other_staves: Tuple[List[Event], ...] = ()
+    chord_changes: Tuple[ChordChange, ...] = ()
+    section_title: str = ""
+    staff_marks: Tuple[StaffMark, ...] = ()
+
+    @property
+    def staves(self) -> Tuple[List[Event], ...]:
+        return (self.events, *self.other_staves)
 
 
 @dataclass
@@ -83,10 +109,11 @@ class Score:
     beats: int = 4
     beat_type: int = 4
     measures: List[Measure] = field(default_factory=list)
+    source_pages: int = 1
 
     @property
     def notes(self) -> List[Event]:
-        return [e for m in self.measures for e in m.events if not e.is_rest]
+        return [e for m in self.measures for staff in m.staves for e in staff if not e.is_rest]
 
     def key_signatures(self) -> List[int]:
         return sorted({m.key_fifths for m in self.measures})

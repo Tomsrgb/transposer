@@ -83,10 +83,13 @@ Results (including your uploaded score's picture) are kept in the system temp fo
 
 - Staff notation input: **vector PDFs exported from MuseScore**. Chord sheets require selectable text
   and chords on separate lines above lyrics. Scans, photos, and chords embedded inline with lyrics require a different importer.
-- One page, one melody staff, treble clef, 4/4. Supported note values: sixteenth, eighth, quarter and their dotted versions, plus eighth rests. Half/whole notes, other rests, ties, slurs, triplets and flats are not read yet.
+- Staff scores can span several pages and use multiple staves connected by a system barline. The importer
+  reads one melodic line per staff in 4/4, with treble and bass clefs, sharps, flats, naturals, notes from
+  sixteenths through whole notes, quarter and eighth rests, and ties it can match to adjacent notes.
+  Other meters, simultaneous voices on the same staff, slurs, and tuplets are outside the supported notation.
 - Chord qualities are kept as written; only roots and bass notes are transposed.
 - The layout is rebuilt, not copied: it looks like the original, but spacing and fonts differ slightly.
-- Always proofread the result against the original. Bars that do not add up to 4 beats are reported in the result.
+- Always proofread the result against the original. Staves that do not add up to 4 beats in a bar are reported in the result.
 - The web server is meant for local use: it has no login.
 
 ## Roadmap

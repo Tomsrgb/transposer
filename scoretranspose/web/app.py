@@ -147,7 +147,7 @@ def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
         log.exception("conversion failed")
         raise HTTPException(500, "The conversion failed unexpectedly. Please try another PDF.")
     return _save_job(file.filename, semitones, asdict(result.summary), result.pdf, result.preview_svgs,
-                     [result.source_png] if result.source_png else [], original=result.original_svgs,
+                     result.source_pngs, original=result.original_svgs,
                      musicxml=result.musicxml)
 
 

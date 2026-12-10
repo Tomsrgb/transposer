@@ -2,14 +2,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from itertools import groupby
 from typing import List, Optional, Tuple
 
 from .layout import DEFAULT_LAYOUT, LayoutOptions
 from .model import DIVISIONS, Score
 from .musicxml import score_to_musicxml
 from .pdf_import import PdfSource, import_score
-from .preview import rasterize_first_page
-from .render import engrave, render_score
+from .preview import rasterize_pages
+from .render import engrave, svg_pages_to_pdf
 from .transpose import PREFER_AUTO, PREFER_FLATS, PREFER_SHARPS, transpose_score
 
 MIN_SEMITONES, MAX_SEMITONES = -11, 11
@@ -30,16 +31,28 @@ class ConversionResult:
     musicxml: str
     preview_svgs: List[str]                 # the transposed score, one SVG per page
     original_svgs: List[str]                # the original score as read, re-engraved without transposition
-    source_png: Optional[bytes]             # picture of the user's own PDF (None if it could not be drawn)
+    source_pngs: List[bytes]
     summary: Summary
+
+    @property
+    def source_png(self) -> Optional[bytes]:
+        return self.source_pngs[0] if self.source_pngs else None
 
 
 def bar_warnings(score: Score) -> List[str]:
     """A bar that does not add up usually means a rhythm was misread: tell the user."""
     expected = score.beats * DIVISIONS * 4 // score.beat_type
-    return [f"Bar {m.number} adds up to {sum(e.duration for e in m.events) / DIVISIONS:g} beats "
-            f"(expected {expected / DIVISIONS:g}): please check it."
-            for m in score.measures if sum(e.duration for e in m.events) != expected]
+    warnings = []
+    for measure in score.measures:
+        for staff, events in enumerate(measure.staves, start=1):
+            duration = sum(e.duration for e in events)
+            if duration != expected:
+                location = f"Bar {measure.number}"
+                if len(measure.staves) > 1:
+                    location += f", staff {staff}"
+                warnings.append(f"{location} adds up to {duration / DIVISIONS:g} beats "
+                                f"(expected {expected / DIVISIONS:g}): please check it.")
+    return warnings
 
 
 def key_changes(before: Score, after: Score) -> List[Tuple[int, int]]:
@@ -68,6 +81,17 @@ def default_subtitle(semitones: int) -> str:
     return f"Transposed {semitones:+d} semitone{'s' if abs(semitones) != 1 else ''}"
 
 
+def _engrave_sections(score: Score, layout: LayoutOptions) -> List[str]:
+    # Verovio fixes the staff count at the beginning of each engraving.
+    pages = []
+    for staff_count, measures in groupby(score.measures, key=lambda m: len(m.clefs)):
+        first, *rest = measures
+        subtitle = " · ".join(filter(None, (first.section_title, score.subtitle)))
+        section = replace(score, subtitle=subtitle, measures=[replace(first, section_title=""), *rest])
+        pages.extend(engrave(score_to_musicxml(section, layout), layout, multi_staff=staff_count > 1))
+    return pages
+
+
 def convert(source: PdfSource, semitones: int, prefer: int = PREFER_AUTO,
             layout: LayoutOptions = DEFAULT_LAYOUT, subtitle: Optional[str] = None) -> ConversionResult:
     """PDF -> transposed PDF + MusicXML.  subtitle=None writes an automatic one, "" writes none."""
@@ -77,13 +101,12 @@ def convert(source: PdfSource, semitones: int, prefer: int = PREFER_AUTO,
     result = transpose_score(original, semitones, prefer)
     result = replace(result, subtitle=default_subtitle(semitones) if subtitle is None else subtitle)
     xml = score_to_musicxml(result, layout)
-    rendered = render_score(xml, layout)
-    # Same engraving without transposition: if it matches the user's PDF, the PDF was read correctly.
+    preview = _engrave_sections(result, layout)
     original_layout = layout.for_original_preview()
-    original_xml = score_to_musicxml(replace(original, subtitle=""), original_layout)
     return ConversionResult(
-        pdf=rendered.pdf, musicxml=xml, preview_svgs=rendered.svg_pages,
-        original_svgs=engrave(original_xml, original_layout), source_png=rasterize_first_page(source),
+        pdf=svg_pages_to_pdf(preview), musicxml=xml, preview_svgs=preview,
+        original_svgs=_engrave_sections(original, original_layout),
+        source_pngs=rasterize_pages(source, range(original.source_pages)),
         summary=Summary(bars=len(result.measures), notes=len(result.notes), semitones=semitones,
                         key_changes=key_changes(original, result), warnings=preference_warnings(result, prefer) + bar_warnings(original)),
     )
