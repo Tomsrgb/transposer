@@ -1,18 +1,24 @@
 """Serialise a Score to MusicXML (the format MuseScore, Verovio and most editors read)."""
 from __future__ import annotations
 
-from typing import List, Optional, Tuple
+from functools import partial
+from typing import Callable, List, Optional, Tuple
 from xml.sax.saxutils import escape, quoteattr
 
 from .layout import DEFAULT_LAYOUT, LayoutOptions
 from .model import DIVISIONS, NOTE_TYPE_BY_VALUE, Chord, Event, Measure, Score
-from .music import LETTERS, format_chord, key_alter
+from .music import (
+    LETTERS, choose_dfifths, format_chord, key_alter, transpose_chord, transpose_chord_chromatically,
+    validate_capo_fret,
+)
 
 _ACCIDENTAL = {0: "natural", 1: "sharp", 2: "double-sharp", -1: "flat", -2: "flat-flat"}
 _DEFAULT_TITLE_SIZE = 22
 
 
-def score_to_musicxml(score: Score, layout: LayoutOptions = DEFAULT_LAYOUT) -> str:
+def score_to_musicxml(score: Score, layout: LayoutOptions = DEFAULT_LAYOUT, *,
+                      capo_fret: int = 0, prefer: int = 0, capo_prefer: Optional[int] = None) -> str:
+    validate_capo_fret(capo_fret)
     out: List[str] = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" '
@@ -24,15 +30,23 @@ def score_to_musicxml(score: Score, layout: LayoutOptions = DEFAULT_LAYOUT) -> s
         f'<creator type="composer">{escape(score.composer)}</creator></identification>',
     ]
     title_size = _DEFAULT_TITLE_SIZE if layout.title_size is None else layout.title_size
-    credits = [("title", score.title, "center", title_size),
-               ("subtitle", score.subtitle, "center", layout.subtitle_size),
-               ("lyricist", score.lyricist, "left", layout.credit_size),
-               ("composer", score.composer, "right", layout.credit_size)]
-    for kind, text, justify, size in credits:
+    chord_color = _color_attribute(layout.chord_color)
+    capo_color = _color_attribute(layout.capo_chord_color) or chord_color
+    capo_label = f"Guitar capo {capo_fret} (upper chords)" if capo_fret else ""
+    subtitle = score.subtitle
+    if not capo_color:
+        subtitle = " · ".join(filter(None, (subtitle, capo_label)))
+        capo_label = ""
+    credits = [("title", score.title, "center", title_size, ""),
+               ("subtitle", subtitle, "center", layout.subtitle_size, ""),
+               ("subtitle", capo_label, "center", layout.subtitle_size, capo_color),
+               ("lyricist", score.lyricist, "left", layout.credit_size, ""),
+               ("composer", score.composer, "right", layout.credit_size, "")]
+    for kind, text, justify, size, color in credits:
         if text:
             out.append(
                 f'<credit page="1"><credit-type>{kind}</credit-type>'
-                f'<credit-words justify="{justify}" valign="top" font-size="{size}">'
+                f'<credit-words justify="{justify}" valign="top" font-size="{size}"{color}>'
                 f"{escape(text)}</credit-words></credit>")
     out += ['<part-list><score-part id="P1"><part-name></part-name></score-part></part-list>',
             '<part id="P1">']
@@ -40,19 +54,35 @@ def score_to_musicxml(score: Score, layout: LayoutOptions = DEFAULT_LAYOUT) -> s
     previous_key = None
     full_clefs = max((m.clefs for m in score.measures), key=len, default=("G",))
     previous_clefs = ()
-    chord_color = f" color={quoteattr(layout.chord_color.upper())}" if layout.chord_color else ""
+    # Use the equivalent shift within half an octave when spelling chord shapes.
+    capo_shift = (6 - capo_fret) % 12 - 6
+    write_chord = partial(_chord_xml, color=chord_color, capo_color=capo_color)
+    if capo_fret and capo_prefer:
+        capo = partial(transpose_chord_chromatically, semitones=capo_shift, flats=capo_prefer < 0)
+        write_chord = partial(write_chord, capo=capo)
+    auto_prefer = prefer if capo_prefer is None else 0
     for index, measure in enumerate(score.measures):
+        measure_chord = write_chord
+        if capo_fret and not capo_prefer:
+            dfifths = choose_dfifths((measure.key_fifths,), capo_shift, auto_prefer)
+            capo = partial(transpose_chord, semitones=capo_shift, dfifths=dfifths)
+            measure_chord = partial(write_chord, capo=capo)
         out += _measure_xml(score, measure, first=index == 0, previous_key=previous_key,
                             previous_clefs=previous_clefs, full_clefs=full_clefs,
-                            chord_color=chord_color)
+                            write_chord=measure_chord)
         previous_key = measure.key_fifths
         previous_clefs = measure.clefs
     out += ["</part>", "</score-partwise>"]
     return "\n".join(out)
 
 
+def _color_attribute(color: Optional[str]) -> str:
+    return f" color={quoteattr(color.upper())}" if color else ""
+
+
 def _measure_xml(score: Score, m: Measure, first: bool, previous_key: Optional[int],
-                 previous_clefs: Tuple[str, ...], full_clefs: Tuple[str, ...], chord_color: str) -> List[str]:
+                 previous_clefs: Tuple[str, ...], full_clefs: Tuple[str, ...],
+                 write_chord: Callable[[Chord, str, int], str]) -> List[str]:
     out = [f'<measure number="{m.number}">']
     staff_count = len(full_clefs)
     multi_staff = staff_count > 1
@@ -97,9 +127,8 @@ def _measure_xml(score: Score, m: Measure, first: bool, previous_key: Optional[i
         out.append(f'<direction placement="{placement}"><direction-type>'
                    f'<words{enclosure}>{escape(mark.text)}</words></direction-type>{staff_tag}</direction>')
     for change in m.chord_changes:
-        offset = f"<offset>{change.offset}</offset>" if change.offset else ""
         staff_tag = f"<staff>{active[change.staff - 1]}</staff>" if multi_staff else ""
-        out.append(_chord_xml(change.chord, chord_color, staff_tag, offset))
+        out.append(write_chord(change.chord, staff_tag, change.offset))
 
     previous_duration = 0
     for staff, events in zip(active, m.staves):
@@ -109,7 +138,7 @@ def _measure_xml(score: Score, m: Measure, first: bool, previous_key: Optional[i
         staff_tag = f"<staff>{staff}</staff>" if multi_staff else ""
         for e in events:
             for chord in e.chords:
-                out.append(_chord_xml(chord, chord_color, staff_tag))
+                out.append(write_chord(chord, staff_tag, 0))
             out.append(f"<note>{_note_body(e, m.key_fifths, shown, staff_tag)}</note>")
         previous_duration = sum(e.duration for e in events)
 
@@ -120,10 +149,25 @@ def _measure_xml(score: Score, m: Measure, first: bool, previous_key: Optional[i
     return out
 
 
-def _chord_xml(chord: Chord, color: str, staff: str, offset: str = "") -> str:
+def _chord_xml(chord: Chord, staff: str, offset: int, *, color: str,
+               capo: Optional[Callable[[Chord], Chord]] = None, capo_color: str = "") -> str:
+    words = escape(format_chord(chord))
+    shape_words = ""
+    position = ""
+    if capo is not None:
+        # The shared height aligns the pairs across the system. The newline keeps each pair together.
+        position = ' default-y="30"'
+        shape = escape(format_chord(capo(chord)))
+        if capo_color != color:
+            shape_words = f'<words font-weight="bold"{capo_color}{position}>{shape}</words>'
+            words = f"\n{words}"
+            position = ""
+        else:
+            words = f"{shape}\n{words}"
+    offset_tag = f"<offset>{offset}</offset>" if offset else ""
     return ('<direction placement="above"><direction-type>'
-            f'<words font-weight="bold"{color}>{escape(format_chord(chord))}</words>'
-            f"</direction-type>{offset}{staff}</direction>")
+            f'{shape_words}<words font-weight="bold"{color}{position}>{words}</words>'
+            f"</direction-type>{offset_tag}{staff}</direction>")
 
 
 def _note_body(e: Event, key_fifths: int, shown: dict, staff_tag: str) -> str:

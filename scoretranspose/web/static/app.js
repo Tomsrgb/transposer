@@ -1,6 +1,6 @@
 // Plain JavaScript on purpose: no build step for the MVP.
 const $ = (id) => document.getElementById(id);
-const fileInput = $("file"), drop = $("drop"), semitones = $("semitones"), createBtn = $("create");
+const fileInput = $("file"), drop = $("drop"), createBtn = $("create");
 const inputMethod = $("input-method"), exportSettings = $("export-settings");
 const chordSheetSettings = $("chord-sheet-settings");
 let chosenFile = null;
@@ -21,10 +21,23 @@ drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " "
 drop.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f) setFile(f); });
 
 // ---- 2. transposition ------------------------------------------------------------------
-function clampSemitones() {
-  const v = Math.max(-11, Math.min(11, parseInt(semitones.value, 10) || 0));
-  semitones.value = v;
-  return v;
+function setupStepper(input, describe) {
+  const label = $(input.getAttribute("aria-describedby"));
+  const min = Number(input.min);
+  const max = Number(input.max);
+  const clamp = (value) => Math.max(min, Math.min(max, value));
+  const readValue = () => clamp(Math.trunc(input.valueAsNumber || 0));
+  const updateLabel = () => { label.textContent = describe(readValue()); };
+  const setValue = (value) => {
+    input.value = clamp(value);
+    updateLabel();
+  };
+  for (const button of input.parentElement.querySelectorAll("[data-step]")) {
+    button.addEventListener("click", () => setValue(readValue() + Number(button.dataset.step)));
+  }
+  input.addEventListener("input", updateLabel);
+  input.addEventListener("change", () => setValue(readValue()));
+  updateLabel();
 }
 function describeShift(n) {
   if (n === 0) return "No change";
@@ -32,11 +45,8 @@ function describeShift(n) {
   const tones = a % 2 === 0 ? `${a / 2} tone${a === 2 ? "" : "s"}` : `${a} semitone${a === 1 ? "" : "s"}`;
   return `${tones} ${dir}`;
 }
-function refreshLabel() { $("semitones-label").textContent = describeShift(clampSemitones()); }
-$("minus").addEventListener("click", () => { semitones.value = clampSemitones() - 1; refreshLabel(); });
-$("plus").addEventListener("click", () => { semitones.value = clampSemitones() + 1; refreshLabel(); });
-semitones.addEventListener("input", refreshLabel);
-refreshLabel();
+setupStepper($("semitones"), describeShift);
+setupStepper($("capo-fret"), (fret) => fret === 0 ? "No capo" : `Fret ${fret}`);
 
 // ---- 3. create -------------------------------------------------------------------------
 function describeKey(fifths) {
@@ -93,9 +103,9 @@ refreshInputMethod();
 $("conversion-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!chosenFile || converting) return;
-  clampSemitones();
   const file = chosenFile;
   const form = new FormData(event.currentTarget);
+  if (!form.get("semitones")) form.set("semitones", "0");
   form.set("file", file);
   const chart = inputMethod.value === "chord-sheet";
   const endpoint = chart ? "/api/convert/chord-sheet" : "/api/convert";

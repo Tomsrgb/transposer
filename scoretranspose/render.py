@@ -61,11 +61,14 @@ def _engraving_options(layout: LayoutOptions) -> dict:
     }
 
 
-def engrave(musicxml: str, layout: LayoutOptions = DEFAULT_LAYOUT, *, multi_staff: bool = False) -> List[str]:
+def engrave(musicxml: str, layout: LayoutOptions = DEFAULT_LAYOUT, *,
+            multi_staff: bool = False, repaginate: bool = False) -> List[str]:
     """MusicXML -> one SVG string per page."""
     with _LOCK:
         toolkit = _new_toolkit()
         options = _engraving_options(layout)
+        if repaginate:
+            options["breaks"] = "line"
         if multi_staff:
             options["spacingStaff"] = 8
         toolkit.setOptions(options)

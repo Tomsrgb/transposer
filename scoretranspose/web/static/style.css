@@ -28,6 +28,14 @@ header p { margin: 0 0 20px; color: var(--muted); }
         text-align: center; cursor: pointer; color: var(--muted); transition: border-color .15s; }
 .drop:hover, .drop:focus-visible, .drop.over { border-color: var(--accent); outline: none; }
 .drop.has-file { color: var(--text); border-style: solid; }
+.transposition-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.settings-box { min-width: 0; margin: 0; padding: 0 12px 12px;
+                border: 1px solid var(--line); border-radius: 10px; }
+.settings-box legend { padding: 0 4px; font-weight: 600; }
+.transposition-columns select { display: block; width: 100%; margin-top: 4px; }
+@media (max-width: 560px) {
+  .transposition-columns { grid-template-columns: 1fr; }
+}
 .stepper { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .stepper button { width: 44px; border: 0; background: transparent; color: var(--text);
                   font-size: 1.3rem; cursor: pointer; }
@@ -36,10 +44,12 @@ header p { margin: 0 0 20px; color: var(--muted); }
                  text-align: center; font-size: 1.1rem; background: transparent; color: var(--text); padding: 8px 0; }
 select, .export-settings input[type="number"] { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
          background: var(--card); color: var(--text); font-size: 1rem; }
-.export-settings { min-width: 0; margin: 0 0 16px; padding: 0 12px 6px;
-                   border: 1px solid var(--line); border-radius: 10px; }
-.export-settings legend { padding: 0 4px; font-weight: 600; }
+.export-settings { min-width: 0; margin: 0 0 18px; padding: 0; border: 0; }
+.export-group + .export-group { margin-top: 14px; }
+.export-group .row:last-child { margin-bottom: 0; }
 .export-settings .row > label, .settings-label { flex: 0 1 16rem; }
+.chord-color-row { display: grid; justify-items: start; gap: 6px; }
+.chord-color-row .color-palette { min-width: 0; max-width: 100%; }
 .export-field { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .export-field input[type="number"] { width: 7rem; }
 .export-field input[type="color"] { width: 3rem; height: 2rem; }

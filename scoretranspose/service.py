@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from functools import partial
 from itertools import groupby
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from .layout import DEFAULT_LAYOUT, LayoutOptions
 from .model import DIVISIONS, Score
+from .music import validate_capo_fret
 from .musicxml import score_to_musicxml
 from .pdf_import import PdfSource, import_score
 from .preview import rasterize_pages
@@ -81,27 +83,32 @@ def default_subtitle(semitones: int) -> str:
     return f"Transposed {semitones:+d} semitone{'s' if abs(semitones) != 1 else ''}"
 
 
-def _engrave_sections(score: Score, layout: LayoutOptions) -> List[str]:
+def _engrave_sections(score: Score, layout: LayoutOptions,
+                      serialize: Callable[[Score, LayoutOptions], str] = score_to_musicxml, *,
+                      repaginate: bool = False) -> List[str]:
     # Verovio fixes the staff count at the beginning of each engraving.
     pages = []
     for staff_count, measures in groupby(score.measures, key=lambda m: len(m.clefs)):
         first, *rest = measures
         subtitle = " · ".join(filter(None, (first.section_title, score.subtitle)))
         section = replace(score, subtitle=subtitle, measures=[replace(first, section_title=""), *rest])
-        pages.extend(engrave(score_to_musicxml(section, layout), layout, multi_staff=staff_count > 1))
+        pages.extend(engrave(serialize(section, layout), layout, multi_staff=staff_count > 1, repaginate=repaginate))
     return pages
 
 
 def convert(source: PdfSource, semitones: int, prefer: int = PREFER_AUTO,
-            layout: LayoutOptions = DEFAULT_LAYOUT, subtitle: Optional[str] = None) -> ConversionResult:
+            layout: LayoutOptions = DEFAULT_LAYOUT, subtitle: Optional[str] = None, *,
+            capo_fret: int = 0, capo_prefer: Optional[int] = None) -> ConversionResult:
     """PDF -> transposed PDF + MusicXML.  subtitle=None writes an automatic one, "" writes none."""
     if not MIN_SEMITONES <= semitones <= MAX_SEMITONES:
         raise ValueError(f"semitones must be between {MIN_SEMITONES} and {MAX_SEMITONES}")
+    validate_capo_fret(capo_fret)
     original = import_score(source)
     result = transpose_score(original, semitones, prefer)
     result = replace(result, subtitle=default_subtitle(semitones) if subtitle is None else subtitle)
-    xml = score_to_musicxml(result, layout)
-    preview = _engrave_sections(result, layout)
+    serialize = partial(score_to_musicxml, capo_fret=capo_fret, prefer=prefer, capo_prefer=capo_prefer)
+    xml = serialize(result, layout)
+    preview = _engrave_sections(result, layout, serialize, repaginate=bool(capo_fret))
     original_layout = layout.for_original_preview()
     return ConversionResult(
         pdf=svg_pages_to_pdf(preview), musicxml=xml, preview_svgs=preview,

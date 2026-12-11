@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from .music import MAX_CAPO_FRET
 from .pdf_import import ScoreImportError
 from .service import convert
 from .transpose import PREFER_AUTO, PREFER_FLATS, PREFER_SHARPS
@@ -16,6 +17,8 @@ def main(argv=None) -> int:
     ap.add_argument("-o", "--output", help="output PDF (default: <input>_transposed.pdf)")
     ap.add_argument("--musicxml", help="also save the transposed MusicXML here")
     ap.add_argument("--subtitle", help="subtitle text (default: automatic; use '' for none)")
+    ap.add_argument("--capo", type=int, choices=range(MAX_CAPO_FRET + 1), default=0, metavar="FRET",
+                    help=f"add guitar chord shapes for frets 1–{MAX_CAPO_FRET} (default: 0, no capo)")
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--flats", action="store_true")
     group.add_argument("--sharps", action="store_true")
@@ -24,7 +27,7 @@ def main(argv=None) -> int:
     prefer = PREFER_FLATS if args.flats else PREFER_SHARPS if args.sharps else PREFER_AUTO
     try:
         with open(args.pdf, "rb") as f:
-            result = convert(f, args.semitones, prefer, subtitle=args.subtitle)
+            result = convert(f, args.semitones, prefer, subtitle=args.subtitle, capo_fret=args.capo)
     except ScoreImportError as exc:
         print(f"error: {exc}")
         return 1

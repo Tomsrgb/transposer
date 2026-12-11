@@ -11,7 +11,7 @@ import pdfplumber
 from pdfplumber.utils import cluster_objects
 
 from .layout import ChordSheetLayout
-from .music import LETTERS, LETTER_PC
+from .music import LETTERS, LETTER_PC, chromatic_note_name, validate_capo_fret
 from .pdf_import import PdfSource, ScoreImportError
 from .preview import rasterize_pages
 from .render import svg_pages_to_pdf
@@ -20,8 +20,6 @@ _NOTE = r"[A-G](?:#{1,2}|b{1,2})?"
 _QUALITY = r"(?:maj|min|dim|aug|sus|add|no|m|M|ø|°|[0-9()+#b−-])*"
 _CHORD = re.compile(rf"(?P<root>{_NOTE})(?P<quality>{_QUALITY})(?:/(?P<bass>{_NOTE}))?")
 _MARKERS = {"|", "||", "|:", ":|", "N.C."}
-_SHARP_NAMES = "C C# D D# E F F# G G# A A# B".split()
-_FLAT_NAMES = "C Db D Eb E F Gb G Ab A Bb B".split()
 
 
 @dataclass
@@ -54,22 +52,23 @@ class _Word:
 
 
 @dataclass(frozen=True)
-class _TextStyle:
+class _RenderedWord:
+    text: str
     size: float
     color: str
+    capo_suffix: str = ""
 
 
-def _transpose_symbol(text: str, chord: Match[str], shift: int, prefer: str) -> str:
-    if not shift:
+def _transpose_symbol(text: str, chord: Match[str], shift: int, prefer: str, *, respell: bool = False) -> str:
+    if not shift and not respell:
         return text
     notes = chord["root"] + (chord["bass"] or "")
     use_flats = prefer == "flats" or (prefer == "auto" and "b" in notes)
-    names = _FLAT_NAMES if use_flats else _SHARP_NAMES
     use_unicode = "♯" in text or "♭" in text
 
     def shift_note(note):
         pitch = LETTER_PC[LETTERS.index(note[0])] + note.count("#") - note.count("b")
-        shifted = names[(pitch + shift) % 12]
+        shifted = chromatic_note_name(pitch + shift, use_flats)
         return shifted.replace("#", "♯").replace("b", "♭") if use_unicode else shifted
 
     quality = text[len(chord["root"]):].split("/")[0]
@@ -170,19 +169,19 @@ def _read_words(page: pdfplumber.page.Page) -> List[_Word]:
     return words
 
 
-def _baselines(words: List[_Word], styles: Dict[_Word, _TextStyle]) -> Dict[_Word, float]:
+def _baselines(words: Dict[_Word, _RenderedWord]) -> Dict[_Word, float]:
     """Move rows down where larger text needs clearance within the same column."""
-    if all(styles[word].size <= word.size for word in words):
+    if all(rendered.size <= word.size for word, rendered in words.items()):
         return {word: word.baseline for word in words}
     positions: Dict[_Word, float] = {}
     for row in cluster_objects(words, lambda word: word.baseline, tolerance=1):
         offset = 0.0
         for word in row:
-            size = styles[word].size
+            size = words[word].size
             for previous, baseline in positions.items():
                 if word.x >= previous.right or previous.x >= word.right:
                     continue
-                previous_size = styles[previous].size
+                previous_size = words[previous].size
                 if size <= word.size and previous_size <= previous.size and baseline == previous.baseline:
                     continue
                 clearance = baseline + previous_size * .21 + size * .79 + 1
@@ -191,61 +190,82 @@ def _baselines(words: List[_Word], styles: Dict[_Word, _TextStyle]) -> Dict[_Wor
     return positions
 
 
-def _render_page(width: float, height: float, words: List[_Word], replacements: Dict[_Word, str],
-                 styles: Dict[_Word, _TextStyle]) -> str:
+def _render_page(width: float, height: float, words: Dict[_Word, _RenderedWord], *, capo_fret: int,
+                 capo_color: Optional[str]) -> str:
     import cairocffi as cairo
 
     context = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1))
-    baselines = _baselines(words, styles)
+    baselines = _baselines(words)
     bottom_margin = max(0, height - max(word.bottom for word in words))
-    height = max(height, max(baselines[word] + styles[word].size * .21 for word in words) + bottom_margin)
+    first_shape = next((rendered for rendered in words.values() if rendered.capo_suffix), None)
+    capo_size = 11
+    capo_bottom = 8 + capo_size
+    top_offset = 0
+    if first_shape is not None:
+        top = min(baselines[word] - rendered.size * .79 for word, rendered in words.items())
+        top_offset = max(0, capo_bottom + 6 - top)
+    height = max(height, max(baselines[word] + rendered.size * .21 for word, rendered in words.items())
+                 + bottom_margin + top_offset)
     svg = XML.Element("svg", {
         "xmlns": "http://www.w3.org/2000/svg",
         "width": f"{width}pt", "height": f"{height}pt",
         "viewBox": f"0 0 {width} {height}",
     })
     XML.SubElement(svg, "rect", {"width": "100%", "height": "100%", "fill": "white"})
-    for word in words:
+    if first_shape is not None:
+        XML.SubElement(svg, "text", {
+            "x": f"{min(word.x for word in words):g}", "y": str(capo_bottom - 2),
+            "font-size": str(capo_size), "font-family": "Liberation Sans", "font-weight": "bold",
+            "fill": capo_color or first_shape.color,
+        }).text = f"Guitar capo {capo_fret}"
+    for word, rendered in words.items():
         x = word.x
-        style = styles[word]
-        size = style.size
-        baseline = baselines[word]
+        size = rendered.size
+        baseline = baselines[word] + top_offset
         font = word.font.lower()
         bold = "bold" in font
         italic = "italic" in font or "oblique" in font
         family = "Liberation Sans"
         weight = "bold" if bold else "normal"
         slant = "italic" if italic else "normal"
-        text = replacements.get(word, word.text)
+        combined = rendered.text + rendered.capo_suffix
         attributes = {
             "x": f"{x:g}", "y": f"{baseline:g}", "font-size": f"{size:g}",
             "font-family": family, "font-weight": weight, "font-style": slant,
-            "fill": style.color,
+            "fill": rendered.color,
         }
-        if text != word.text or size != word.size:
+        if combined != word.text or size != word.size:
             # Fit resized text to its source anchor without covering the next word.
             context.select_font_face(
                 family, cairo.FONT_SLANT_ITALIC if italic else cairo.FONT_SLANT_NORMAL,
                 cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL,
             )
             context.set_font_size(size)
-            advance = context.text_extents(text)[4]
+            advance = context.text_extents(combined)[4]
             gap = max(2, size * .22) if size != word.size else 2
             right = min(
                 (other.x - gap for other in words if other.x > x and abs(other.top - word.top) <= 2),
                 default=width - 8,
             )
-            available = max(1, right - x) if size != word.size else max(word.right, right) - x
+            fit_to_gap = size != word.size or bool(rendered.capo_suffix)
+            available = max(1, right - x) if fit_to_gap else max(word.right, right) - x
             if advance > available:
                 attributes["transform"] = f"translate({x:g},0) scale({available / advance:g},1)"
                 attributes["x"] = "0"
-        XML.SubElement(svg, "text", attributes).text = text
+        element = XML.SubElement(svg, "text", attributes)
+        if rendered.capo_suffix and capo_color:
+            element.text = rendered.text
+            XML.SubElement(element, "tspan", {"fill": capo_color}).text = rendered.capo_suffix
+        else:
+            element.text = combined
     return XML.tostring(svg, encoding="unicode")
 
 
 def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
-                        layout: ChordSheetLayout = ChordSheetLayout()) -> ChordSheetExport:
+                        layout: ChordSheetLayout = ChordSheetLayout(), *,
+                        capo_fret: int = 0, capo_prefer: Optional[str] = None) -> ChordSheetExport:
     """Read positioned text and return a PDF and previews for the chord-sheet workflow."""
+    validate_capo_fret(capo_fret)
     try:
         document = pdfplumber.open(source)
     except Exception as exc:
@@ -254,6 +274,9 @@ def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
     pages = []
     indices = []
     count = 0
+    capo_shift = semitones - capo_fret % 12
+    capo_spelling = capo_prefer or prefer
+    respell_capo = capo_prefer in ("sharps", "flats")
     with document:
         for index, page in enumerate(document.pages):
             words = _read_words(page)
@@ -261,20 +284,26 @@ def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
                 continue
             chords, anchors = _detect_text(words)
             lyrics = _lyric_words(words, chords, anchors) if layout.lyric_color or layout.lyric_size else set()
-            replacements = {
-                word: _transpose_symbol(word.text, word.chord, semitones, prefer)
-                for word in chords if word.chord is not None
-            }
-            styles = {}
+            rendered = {}
             for word in words:
-                if word in chords:
-                    styles[word] = _TextStyle(layout.chord_size or word.size, layout.chord_color or word.color)
+                if word in chords and word.chord is not None:
+                    text = _transpose_symbol(word.text, word.chord, semitones, prefer)
+                    capo_suffix = ""
+                    if capo_fret:
+                        shape = _transpose_symbol(word.text, word.chord, capo_shift, capo_spelling, respell=respell_capo)
+                        capo_suffix = f" ({shape})"
+                    rendered[word] = _RenderedWord(
+                        text, layout.chord_size or word.size, layout.chord_color or word.color, capo_suffix,
+                    )
+                    count += 1
                 elif word in lyrics:
-                    styles[word] = _TextStyle(layout.lyric_size or word.size, layout.lyric_color or word.color)
+                    rendered[word] = _RenderedWord(
+                        word.text, layout.lyric_size or word.size, layout.lyric_color or word.color,
+                    )
                 else:
-                    styles[word] = _TextStyle(word.size, word.color)
-            count += len(replacements)
-            pages.append(_render_page(page.width, page.height, words, replacements, styles))
+                    rendered[word] = _RenderedWord(word.text, word.size, word.color)
+            pages.append(_render_page(page.width, page.height, rendered,
+                                      capo_fret=capo_fret, capo_color=layout.capo_chord_color))
             indices.append(index)
     if not count:
         raise ScoreImportError(

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Score Transposer</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=4">
 </head>
 <body>
   <main>
@@ -29,95 +29,146 @@
       </div>
     </section>
 
-    <section class="card">
+    <section id="transposition" class="card">
       <h2><span class="step">2</span> Transposition</h2>
-      <div class="row">
-        <div class="stepper">
-          <button type="button" id="minus" aria-label="One semitone down">−</button>
-          <input id="semitones" name="semitones" type="number" min="-11" max="11" step="1" value="2" aria-label="Semitones">
-          <button type="button" id="plus" aria-label="One semitone up">+</button>
-        </div>
-        <div id="semitones-label" class="hint"></div>
-      </div>
-      <div class="row">
-        <label id="accidentals-label" for="accidentals">Key signatures</label>
-        <select id="accidentals" name="accidentals">
-          <option value="auto">Automatic</option>
-          <option value="sharps">Prefer sharps (♯)</option>
-          <option value="flats">Prefer flats (♭)</option>
-        </select>
+      <div class="transposition-columns">
+        <fieldset class="settings-box">
+          <legend>Score transposition</legend>
+          <div class="row">
+            <div class="stepper">
+              <button type="button" data-step="-1" aria-label="One semitone down">−</button>
+              <input id="semitones" name="semitones" type="number" min="-11" max="11" step="1" value="2"
+                     aria-label="Semitones" aria-describedby="semitones-label">
+              <button type="button" data-step="1" aria-label="One semitone up">+</button>
+            </div>
+            <span id="semitones-label" class="hint"></span>
+          </div>
+          <label id="accidentals-label" for="accidentals">Key signatures</label>
+          <select id="accidentals" name="accidentals">
+            <option value="auto">Automatic</option>
+            <option value="sharps">Prefer sharps (♯)</option>
+            <option value="flats">Prefer flats (♭)</option>
+          </select>
+        </fieldset>
+        <fieldset class="settings-box">
+          <legend>Capo</legend>
+          <div class="row">
+            <div class="stepper">
+              <button type="button" data-step="-1" aria-label="Lower capo fret">−</button>
+              <input id="capo-fret" name="capo_fret" type="number" min="0" max="12" step="1" value="0"
+                     aria-label="Guitar capo fret" aria-describedby="capo-fret-hint" required>
+              <button type="button" data-step="1" aria-label="Raise capo fret">+</button>
+            </div>
+            <span id="capo-fret-hint" class="hint">No capo</span>
+          </div>
+          <label for="capo-accidentals">Chord spelling</label>
+          <select id="capo-accidentals" name="capo_accidentals">
+            <option value="auto">Automatic</option>
+            <option value="sharps">Prefer sharps (♯)</option>
+            <option value="flats">Prefer flats (♭)</option>
+          </select>
+        </fieldset>
       </div>
     </section>
 
-    <section class="card">
-      <h2><span class="step">3</span> Create</h2>
-      <fieldset id="export-settings" class="export-settings">
-        <legend>Export settings</legend>
-        <div class="row">
-          <label for="title-size">Title size</label>
-          <div class="export-field">
-            <input id="title-size" name="title_size" type="number" min="8" max="36" step="1" placeholder="Default"
-                   aria-describedby="title-size-range">
-            <span id="title-size-range" class="hint" data-unit="pt"></span>
+    <section id="pdf-settings" class="card">
+      <h2><span class="step">3</span> PDF settings</h2>
+      <fieldset id="export-settings" class="export-settings" aria-label="Staff notation options">
+        <fieldset class="settings-box export-group">
+          <legend>Spacing</legend>
+          <div class="row">
+            <label for="extra-title-gap">Extra space above the first staff</label>
+            <div class="export-field">
+              <input id="extra-title-gap" name="extra_title_gap" type="number" min="0" max="11" step="1" value="0"
+                     aria-describedby="extra-title-gap-range" required>
+              <span id="extra-title-gap-range" class="hint" data-unit="staff spaces"></span>
+            </div>
           </div>
-        </div>
-        <div class="row">
-          <label for="extra-title-gap">Extra space above the first staff</label>
-          <div class="export-field">
-            <input id="extra-title-gap" name="extra_title_gap" type="number" min="0" max="11" step="1" value="0"
-                   aria-describedby="extra-title-gap-range" required>
-            <span id="extra-title-gap-range" class="hint" data-unit="staff spaces"></span>
+          <div class="row">
+            <label for="system-spacing">Space between lines of music</label>
+            <div class="export-field">
+              <input id="system-spacing" name="system_spacing" type="number" min="0" max="24" step="1" value="2"
+                     aria-describedby="system-spacing-range" required>
+              <span id="system-spacing-range" class="hint" data-unit="staff spaces"></span>
+            </div>
           </div>
-        </div>
-        <div class="row">
-          <label for="system-spacing">Space between lines of music</label>
-          <div class="export-field">
-            <input id="system-spacing" name="system_spacing" type="number" min="0" max="24" step="1" value="2"
-                   aria-describedby="system-spacing-range" required>
-            <span id="system-spacing-range" class="hint" data-unit="staff spaces"></span>
+        </fieldset>
+        <fieldset class="settings-box export-group">
+          <legend>Text settings</legend>
+          <div class="row">
+            <label for="title-size">Title size</label>
+            <div class="export-field">
+              <input id="title-size" name="title_size" type="number" min="8" max="36" step="1" placeholder="Default"
+                     aria-describedby="title-size-range">
+              <span id="title-size-range" class="hint" data-unit="pt"></span>
+            </div>
           </div>
-        </div>
-        <div class="row">
-          <span id="staff-chord-color-label" class="settings-label">Chord color</span>
-          <div id="staff-chord-palette" class="export-field color-palette" role="radiogroup"
-               aria-labelledby="staff-chord-color-label" data-color-field="chord_color"
-               data-color-picker="staff-custom-chord-color" data-default-label="Default">
-            <input id="staff-custom-chord-color" type="color" value="#000000" aria-label="Custom chord color" hidden>
+        </fieldset>
+        <fieldset class="settings-box export-group">
+          <legend>Chord settings</legend>
+          <div class="row chord-color-row">
+            <span id="staff-chord-color-label" class="settings-label">Chord color</span>
+            <div id="staff-chord-palette" class="export-field color-palette" role="radiogroup"
+                 aria-labelledby="staff-chord-color-label" data-color-field="chord_color"
+                 data-color-picker="staff-custom-chord-color" data-default-label="Default">
+              <input id="staff-custom-chord-color" type="color" value="#000000" aria-label="Custom chord color" hidden>
+            </div>
           </div>
-        </div>
+          <div class="row chord-color-row">
+            <span id="staff-capo-color-label" class="settings-label">Capo chord color</span>
+            <div id="staff-capo-palette" class="export-field color-palette" role="radiogroup"
+                 aria-labelledby="staff-capo-color-label" data-color-field="capo_chord_color"
+                 data-color-picker="staff-custom-capo-color" data-default-label="Match chord color">
+              <input id="staff-custom-capo-color" type="color" value="#000000" aria-label="Custom capo chord color" hidden>
+            </div>
+          </div>
+        </fieldset>
       </fieldset>
-      <fieldset id="chord-sheet-settings" class="export-settings" hidden disabled>
-        <legend>Chord sheet export settings</legend>
-        <div class="row">
-          <label for="chord-size">Chord size</label>
-          <div class="export-field">
-            <input id="chord-size" name="chord_size" type="number" min="8" max="24" step="1" placeholder="Original"
-                   aria-describedby="chord-size-range">
-            <span id="chord-size-range" class="hint" data-unit="pt"></span>
+      <fieldset id="chord-sheet-settings" class="export-settings" aria-label="Chord sheet options" hidden disabled>
+        <fieldset class="settings-box export-group">
+          <legend>Text settings</legend>
+          <div class="row">
+            <label for="lyric-size">Lyric size</label>
+            <div class="export-field">
+              <input id="lyric-size" name="lyric_size" type="number" min="8" max="24" step="1" placeholder="Original"
+                     aria-describedby="lyric-size-range">
+              <span id="lyric-size-range" class="hint" data-unit="pt"></span>
+            </div>
           </div>
-        </div>
-        <div class="row">
-          <span id="chord-color-label" class="settings-label">Chord color</span>
-          <div id="sheet-chord-palette" class="export-field color-palette" role="radiogroup" aria-labelledby="chord-color-label"
-               data-color-field="chord_color" data-color-picker="chord-custom-color">
-            <input id="chord-custom-color" type="color" value="#000000" aria-label="Custom chord color" hidden>
+          <div class="row">
+            <span id="lyric-color-label" class="settings-label">Lyric color</span>
+            <div id="sheet-lyric-palette" class="export-field color-palette" role="radiogroup" aria-labelledby="lyric-color-label"
+                 data-color-field="lyric_color" data-color-picker="lyric-custom-color">
+              <input id="lyric-custom-color" type="color" value="#000000" aria-label="Custom lyric color" hidden>
+            </div>
           </div>
-        </div>
-        <div class="row">
-          <label for="lyric-size">Lyric size</label>
-          <div class="export-field">
-            <input id="lyric-size" name="lyric_size" type="number" min="8" max="24" step="1" placeholder="Original"
-                   aria-describedby="lyric-size-range">
-            <span id="lyric-size-range" class="hint" data-unit="pt"></span>
+        </fieldset>
+        <fieldset class="settings-box export-group">
+          <legend>Chord settings</legend>
+          <div class="row">
+            <label for="chord-size">Chord size</label>
+            <div class="export-field">
+              <input id="chord-size" name="chord_size" type="number" min="8" max="24" step="1" placeholder="Original"
+                     aria-describedby="chord-size-range">
+              <span id="chord-size-range" class="hint" data-unit="pt"></span>
+            </div>
           </div>
-        </div>
-        <div class="row">
-          <span id="lyric-color-label" class="settings-label">Lyric color</span>
-          <div id="sheet-lyric-palette" class="export-field color-palette" role="radiogroup" aria-labelledby="lyric-color-label"
-               data-color-field="lyric_color" data-color-picker="lyric-custom-color">
-            <input id="lyric-custom-color" type="color" value="#000000" aria-label="Custom lyric color" hidden>
+          <div class="row chord-color-row">
+            <span id="chord-color-label" class="settings-label">Chord color</span>
+            <div id="sheet-chord-palette" class="export-field color-palette" role="radiogroup" aria-labelledby="chord-color-label"
+                 data-color-field="chord_color" data-color-picker="chord-custom-color">
+              <input id="chord-custom-color" type="color" value="#000000" aria-label="Custom chord color" hidden>
+            </div>
           </div>
-        </div>
+          <div class="row chord-color-row">
+            <span id="sheet-capo-color-label" class="settings-label">Capo chord color</span>
+            <div id="sheet-capo-palette" class="export-field color-palette" role="radiogroup"
+                 aria-labelledby="sheet-capo-color-label" data-color-field="capo_chord_color"
+                 data-color-picker="sheet-custom-capo-color" data-default-label="Match chord color">
+              <input id="sheet-custom-capo-color" type="color" value="#000000" aria-label="Custom capo chord color" hidden>
+            </div>
+          </div>
+        </fieldset>
       </fieldset>
       <button id="create" type="submit" class="primary" disabled>Create the transposed score</button>
       <div id="status" role="status" aria-live="polite"></div>
@@ -161,6 +212,6 @@
     <label title="Purple"><input type="radio" value="#633b83" aria-label="Purple"><span class="color-choice color-swatch"></span></label>
     <label><input type="radio" value="custom"><span class="color-choice">Custom…</span></label>
   </template>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

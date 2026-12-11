@@ -12,7 +12,9 @@ FR_NAMES = ["Do", "Ré", "Mi", "Fa", "Sol", "La", "Si"]
 FR_INDEX = {"do": 0, "re": 1, "mi": 2, "fa": 3, "sol": 4, "la": 5, "si": 6}
 SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6]  # F C G D A E B, as letter indexes
 FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3]   # B E A D G C F
-ACC_TEXT = {0: "", 1: "#", 2: "##", -1: "b", -2: "bb"}
+MAX_CAPO_FRET = 12
+_SHARP_NAMES = "C C# D D# E F F# G G# A A# B".split()
+_FLAT_NAMES = "C Db D Eb E F Gb G Ab A Bb B".split()
 
 _CHORD_RE = re.compile(
     r"^(do|r[eé]|mi|fa|sol|la|si)(#|b)?(.*?)(?:/(do|r[eé]|mi|fa|sol|la|si)(#|b)?)?$", re.I)
@@ -25,6 +27,11 @@ def key_alter(letter: int, fifths: int) -> int:
     if fifths < 0 and letter in FLAT_ORDER[:-fifths]:
         return -1
     return 0
+
+
+def validate_capo_fret(fret: int) -> None:
+    if not isinstance(fret, int) or not 0 <= fret <= MAX_CAPO_FRET:
+        raise ValueError(f"capo_fret must be an integer between 0 and {MAX_CAPO_FRET}")
 
 
 def choose_dfifths(key_signatures: Iterable[int], semitones: int, prefer: int = 0) -> int:
@@ -61,6 +68,20 @@ def transpose_chord(c: Chord, semitones: int, dfifths: int) -> Chord:
                  None if bass is None else bass.letter, 0 if bass is None else bass.alter)
 
 
+def chromatic_note_name(pitch: int, flats: bool) -> str:
+    return (_FLAT_NAMES if flats else _SHARP_NAMES)[pitch % 12]
+
+
+def transpose_chord_chromatically(chord: Chord, semitones: int, flats: bool) -> Chord:
+    def shift(letter: int, alter: int) -> tuple[int, int]:
+        name = chromatic_note_name(LETTER_PC[letter] + alter + semitones, flats)
+        return LETTERS.index(name[0]), name.count("#") - name.count("b")
+
+    root, root_alter = shift(chord.root, chord.root_alter)
+    bass, bass_alter = (None, 0) if chord.bass is None else shift(chord.bass, chord.bass_alter)
+    return Chord(root, root_alter, chord.quality, bass, bass_alter)
+
+
 def parse_chord(text: str) -> Optional[Chord]:
     """Parse French chord notation ('Lam', 'Rém', 'Si7/La', 'Fa#'). None if not a chord."""
     m = _CHORD_RE.match(text)
@@ -73,7 +94,10 @@ def parse_chord(text: str) -> Optional[Chord]:
 
 
 def format_chord(c: Chord) -> str:
-    text = FR_NAMES[c.root] + ACC_TEXT[c.root_alter] + c.quality
+    def note(letter: int, alter: int) -> str:
+        return FR_NAMES[letter] + "#" * alter + "b" * -alter
+
+    text = note(c.root, c.root_alter) + c.quality
     if c.bass is not None:
-        text += "/" + FR_NAMES[c.bass] + ACC_TEXT[c.bass_alter]
+        text += "/" + note(c.bass, c.bass_alter)
     return text

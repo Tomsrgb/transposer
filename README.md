@@ -14,13 +14,20 @@ scoretranspose-web                                       # opens http://127.0.0.
 1. **Score**: drop the PDF (or click to choose it), then choose **Staff notation (MuseScore)** or
    **Chord sheet (chords above lyrics)**.
 2. **Transposition**: use − / + (one step = one semitone; 2 = one tone up) and optionally prefer sharps or flats.
-3. **Create**: use **Export settings** to set the title size and chord color, add space above the first staff,
-   or adjust the spacing between lines of music in the PDF. The result shows the new key signature, download buttons
+   Use the **Capo** stepper to select a fret from 1 to 12, or use 0 for no capo.
+   The capo chord spelling can use sharps or flats independently of the score settings.
+   Staff scores show the shapes above the sounding chords and mark the fret near the title. Chord sheets
+   show the shape in parentheses, such as `F#m (Em)` for capo 2.
+3. In **PDF settings**, use **Spacing**, **Text settings**, and **Chord settings** to format the export, then
+   create the PDF. Spacing controls are available for staff notation. The result shows the new key signature, download buttons
    (PDF and MusicXML) and a **side-by-side comparison** for staff scores:
    - left: your original PDF (or, with the drop-down, the original *as read by the tool*, rebuilt without transposition);
    - right: the transposed score, with the same bars on each line so you can check line by line.
 
    If "as read by the tool" matches your PDF, the PDF was read correctly and the transposed version can be trusted.
+
+   Both PDF formats have separate **Chord color** and **Capo chord color** settings. The capo fret indication
+   follows the capo chord color.
 
    Chord sheets produce a selectable-text PDF and previews of the source and transposed chart. The importer looks
    for rows of letter-name chord symbols (`Em`, `C2`, `G/B`) above the lyrics. The output keeps the source
@@ -31,7 +38,7 @@ scoretranspose-web                                       # opens http://127.0.0.
 Command line, without the web app:
 
 ```bash
-scoretranspose score.pdf -s 2 -o score_plus2.pdf --musicxml score_plus2.musicxml
+scoretranspose score.pdf -s 2 --capo 2 -o score_plus2.pdf --musicxml score_plus2.musicxml
 ```
 
 Tests: `pip install -e ".[dev,web]" && pytest`
@@ -68,6 +75,11 @@ Decisions that keep the door open for editing:
 - **Pure functions and a thin service layer.** No global state except Verovio's render lock, so everything is easy to test.
 
 HTTP API (used by the page, usable from scripts):
+
+Both conversion endpoints accept the optional multipart fields `capo_fret` (0–12, default 0),
+`capo_chord_color` (`#RRGGBB`), and `capo_accidentals` (`auto`, `sharps` or `flats`).
+If `capo_accidentals` is omitted, capo spelling follows
+the score preference.
 
 | Endpoint | Description |
 |---|---|

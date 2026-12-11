@@ -19,8 +19,15 @@ def post(content, semitones="2", accidentals="auto", name="score.pdf", **setting
                        data={"semitones": semitones, "accidentals": accidentals, **settings})
 
 
+def pdf_fill_colors(page):
+    return {tuple(round(channel * 255) for channel in operands)
+            for operands, op in page.get_contents().operations if op == b"rg"}
+
+
 def test_index_and_static_files():
-    assert "Score Transposer" in client.get("/").text
+    page = client.get("/")
+    assert "Score Transposer" in page.text
+    assert page.headers["cache-control"] == "no-cache"
     assert client.get("/static/app.js").status_code == 200
 
 
@@ -30,20 +37,32 @@ def test_export_fields_match_the_api_constraints():
             super().__init__()
             self.fields = {}
             self.color_fields = set()
-            self.in_staff_settings = False
+            self.fieldsets = []
+            self.in_transposition = False
+            self.capo_field = None
+            self.capo_accidentals = False
 
         def handle_starttag(self, tag, attrs):
             attributes = dict(attrs)
+            if tag == "section":
+                self.in_transposition = attributes.get("id") == "transposition"
+            if self.in_transposition and tag == "input" and attributes.get("name") == "capo_fret":
+                self.capo_field = attributes
+            if self.in_transposition and tag == "select" and attributes.get("name") == "capo_accidentals":
+                self.capo_accidentals = True
             if tag == "fieldset":
-                self.in_staff_settings = attributes.get("id") == "export-settings"
-            if self.in_staff_settings and tag == "input" and attributes.get("type") == "number":
+                self.fieldsets.append(attributes.get("id"))
+            in_staff_settings = "export-settings" in self.fieldsets
+            if in_staff_settings and tag == "input" and attributes.get("type") == "number":
                 self.fields[attributes["name"]] = attributes
-            if self.in_staff_settings and "data-color-field" in attributes:
+            if in_staff_settings and "data-color-field" in attributes:
                 self.color_fields.add(attributes["data-color-field"])
 
         def handle_endtag(self, tag):
             if tag == "fieldset":
-                self.in_staff_settings = False
+                self.fieldsets.pop()
+            if tag == "section":
+                self.in_transposition = False
 
     html = ExportInputs()
     html.feed(client.get("/").text)
@@ -51,8 +70,11 @@ def test_export_fields_match_the_api_constraints():
     body = spec["paths"]["/api/convert"]["post"]["requestBody"]
     schema_name = body["content"]["multipart/form-data"]["schema"]["$ref"].rsplit("/", 1)[-1]
     properties = spec["components"]["schemas"][schema_name]["properties"]
-    assert set(html.fields) | html.color_fields == set(properties) - {"file", "semitones", "accidentals"}
-    for name, field in html.fields.items():
+    transposition_fields = {"semitones", "accidentals", "capo_fret", "capo_accidentals"}
+    assert set(html.fields) | html.color_fields == set(properties) - {"file"} - transposition_fields
+    assert html.capo_field is not None
+    assert html.capo_accidentals
+    for name, field in {**html.fields, "capo_fret": html.capo_field}.items():
         schema = properties[name]
         bounds = next(item for item in schema.get("anyOf", [schema]) if item["type"] == "integer")
         assert int(field["min"]) == bounds["minimum"]
@@ -138,10 +160,99 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
     styled_pdf = PdfReader(BytesIO(client.get(styled_body["pdf_url"]).content))
     assert "F#m" in styled_pdf.pages[0].extract_text()
 
+    capo = client.post("/api/convert/chord-sheet", files=original_file,
+                       data={"semitones": "2", "capo_fret": "2", "chord_color": "#5600aa",
+                             "capo_chord_color": "#006633"})
+    assert capo.status_code == 200, capo.text
+    capo_body = capo.json()
+    assert capo_body["summary"]["chords"] == body["summary"]["chords"]
+    capo_pdf = PdfReader(BytesIO(client.get(capo_body["pdf_url"]).content))
+    capo_text = capo_pdf.pages[0].extract_text()
+    for expected in ("Guitar capo 2", "F#m (Em)", "A/C# (G/B)", "Walk past the river"):
+        assert expected in capo_text
+    capo_svg = ElementTree.fromstring(client.get(capo_body["previews"]["transposed"][0]).content)
+    texts = {element.text: element for element in capo_svg.findall("{*}text")}
+    assert texts["F#m"].get("fill") == "#5600aa"
+    shape = texts["F#m"].find("{*}tspan")
+    assert (shape.text, shape.get("fill")) == (" (Em)", "#006633")
+    assert texts["Guitar capo 2"].get("fill") == "#006633"
+    assert {(86, 0, 170), (0, 102, 51)} <= pdf_fill_colors(capo_pdf.pages[0])
+
+    flats = client.post("/api/convert/chord-sheet", files=original_file,
+                        data={"semitones": "2", "accidentals": "sharps", "capo_fret": "3",
+                              "capo_accidentals": "flats"})
+    assert flats.status_code == 200, flats.text
+    flats_pdf = PdfReader(BytesIO(client.get(flats.json()["pdf_url"]).content))
+    assert "A/C# (Gb/Bb)" in flats_pdf.pages[0].extract_text()
+
     rejected = client.post("/api/convert/chord-sheet", files=original_file,
-                           data={"semitones": "2", "chord_color": "red", "lyric_size": "25"})
+                           data={"semitones": "2", "chord_color": "red", "lyric_size": "25", "capo_fret": "13"})
     assert rejected.status_code == 422
-    assert {error["loc"][-1] for error in rejected.json()["detail"]} == {"chord_color", "lyric_size"}
+    assert {error["loc"][-1] for error in rejected.json()["detail"]} == {"chord_color", "lyric_size", "capo_fret"}
+
+
+def test_staff_export_places_capo_shapes_above_the_sounding_chords():
+    response = post(SAMPLE.read_bytes(), semitones="2", capo_fret="2")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["summary"]["key_changes"] == [[1, 3], [0, 2]]
+    xml = ElementTree.fromstring(client.get(body["musicxml_url"]).text)
+    chords = [words.text for words in xml.findall(".//direction/direction-type/words")]
+    assert "Mim\nFa#m" in chords
+
+    preview = ElementTree.fromstring(client.get(body["previews"]["transposed"][0]).content)
+    first_system = preview.find('.//{*}g[@class="system"]')
+    pairs = first_system.findall('.//{*}g[@class="dir"]/{*}text')
+    assert len({pair.get("y") for pair in pairs}) == 1
+    first = pairs[0]
+    shape, sounding = first.findall('.//{*}tspan[@class="text"]')
+    assert shape.find("{*}tspan").text == "Lam"
+    assert sounding.find("{*}tspan").text == "Sim"
+    assert first.get("x") == sounding.get("x")
+    assert int(first.get("y")) < int(sounding.get("y"))
+    assert "Guitar capo" not in client.get(body["previews"]["original"][0]).text
+
+    pdf = PdfReader(BytesIO(client.get(body["pdf_url"]).content))
+    pdf_text = pdf.pages[0].extract_text()
+    assert "Guitar capo 2 (upper chords)" in pdf_text
+    assert "Mim" in pdf_text and "Fa#m" in pdf_text
+
+
+def test_staff_capo_spelling_is_independent_of_the_score_preference():
+    response = post(SAMPLE.read_bytes(), semitones="2", accidentals="sharps",
+                    capo_fret="1", capo_accidentals="flats")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["summary"]["key_changes"] == [[1, 3], [0, 2]]
+    xml = ElementTree.fromstring(client.get(body["musicxml_url"]).text)
+    assert xml.findtext(".//direction/direction-type/words") == "Sibm\nSim"
+    pdf = PdfReader(BytesIO(client.get(body["pdf_url"]).content))
+    assert "Sibm" in pdf.pages[0].extract_text()
+
+
+def test_staff_capo_color_applies_to_the_upper_chords_and_fret_indication():
+    response = post(SAMPLE.read_bytes(), capo_fret="2", chord_color="#842b64",
+                    capo_chord_color="#006633", title_size="22")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    xml = ElementTree.fromstring(client.get(body["musicxml_url"]).content)
+    words = xml.findall(".//direction/direction-type/words")
+    assert [(word.text.strip(), word.get("color")) for word in words[:2]] == [
+        ("Lam", "#006633"), ("Sim", "#842B64"),
+    ]
+    preview = ElementTree.fromstring(client.get(body["previews"]["transposed"][0]).content)
+    first_system = preview.find('.//{*}g[@class="system"]')
+    pairs = first_system.findall('.//{*}g[@class="dir"]/{*}text')
+    assert len({pair.get("y") for pair in pairs}) == 1
+    shape, sounding = pairs[0].findall('{*}tspan[@class="rend"]')
+    assert (shape.get("fill"), sounding.get("fill")) == ("#006633", "#842B64")
+    lower_line = sounding.find('{*}tspan[@y]')
+    assert int(lower_line.get("y")) > int(pairs[0].get("y"))
+    header = preview.find('.//{*}g[@class="pgHead"]')
+    assert any("Guitar capo 2" in "".join(span.itertext()) for span in header.findall('.//{*}tspan[@fill="#006633"]'))
+    pdf = PdfReader(BytesIO(client.get(body["pdf_url"]).content))
+    assert "Guitar capo 2" in pdf.pages[0].extract_text()
+    assert {(132, 43, 100), (0, 102, 51)} <= pdf_fill_colors(pdf.pages[0])
 
 
 def test_export_settings_change_the_rendered_title_and_staff_position():
@@ -185,9 +296,7 @@ def test_staff_chord_color_reaches_the_pdf_preview_and_musicxml():
     assert "#842B64" not in original
 
     pdf = PdfReader(BytesIO(client.get(body["pdf_url"]).content))
-    rgb = tuple(channel / 255 for channel in (132, 43, 100))
-    assert any(op == b"rg" and tuple(operands) == pytest.approx(rgb, abs=1e-6)
-               for operands, op in pdf.pages[0].get_contents().operations)
+    assert (132, 43, 100) in pdf_fill_colors(pdf.pages[0])
 
 
 def test_system_spacing_increases_the_gap_and_paginates_the_export():
@@ -224,6 +333,9 @@ def test_system_spacing_increases_the_gap_and_paginates_the_export():
     ({"semitones": "12"}, 422), ({"semitones": "-12"}, 422), ({"accidentals": "weird"}, 422),
     ({"title_size": "37"}, 422), ({"extra_title_gap": "-1"}, 422),
     ({"system_spacing": "-1"}, 422), ({"system_spacing": "25"}, 422),
+    ({"capo_fret": "-1"}, 422), ({"capo_fret": "2.5"}, 422),
+    ({"capo_accidentals": "invalid"}, 422),
+    ({"capo_chord_color": "green"}, 422),
 ])
 def test_validation(kwargs, status):
     assert post(SAMPLE.read_bytes(), **kwargs).status_code == status

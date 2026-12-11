@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import logging
@@ -15,7 +16,7 @@ import uuid
 import webbrowser
 from dataclasses import asdict
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Literal, Optional, Sequence
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
@@ -23,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 from ..chord_sheet import convert_chord_sheet
 from ..layout import DEFAULT_LAYOUT, ChordSheetLayout, LayoutOptions
+from ..music import MAX_CAPO_FRET
 from ..pdf_import import ScoreImportError
 from ..service import MAX_SEMITONES, MIN_SEMITONES, convert
 from ..transpose import PREFER_AUTO, PREFER_FLATS, PREFER_SHARPS
@@ -34,6 +36,7 @@ JOBS_DIR = Path(tempfile.gettempdir()) / "scoretranspose-jobs"
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 JOB_TTL_SECONDS = 3600
 PREFER = {"auto": PREFER_AUTO, "sharps": PREFER_SHARPS, "flats": PREFER_FLATS}
+Accidentals = Literal["auto", "sharps", "flats"]
 _JOB_ID = re.compile(r"^[0-9a-f]{32}$")
 PREVIEW_KINDS = {
     "transposed": ("svg", "image/svg+xml"),
@@ -76,9 +79,10 @@ def _export_layout(
     extra_title_gap: int = Form(DEFAULT_LAYOUT.extra_title_gap, ge=0, le=11),
     system_spacing: int = Form(DEFAULT_LAYOUT.system_spacing, ge=0, le=24),
     chord_color: Optional[str] = Form(DEFAULT_LAYOUT.chord_color, pattern=_HEX_COLOR),
+    capo_chord_color: Optional[str] = Form(DEFAULT_LAYOUT.capo_chord_color, pattern=_HEX_COLOR),
 ) -> LayoutOptions:
     return LayoutOptions(title_size=title_size, extra_title_gap=extra_title_gap,
-                         system_spacing=system_spacing, chord_color=chord_color)
+                         system_spacing=system_spacing, chord_color=chord_color, capo_chord_color=capo_chord_color)
 
 
 def _chord_sheet_layout(
@@ -86,9 +90,10 @@ def _chord_sheet_layout(
     chord_size: Optional[int] = Form(None, ge=8, le=24),
     lyric_color: Optional[str] = Form(None, pattern=_HEX_COLOR),
     lyric_size: Optional[int] = Form(None, ge=8, le=24),
+    capo_chord_color: Optional[str] = Form(None, pattern=_HEX_COLOR),
 ) -> ChordSheetLayout:
     return ChordSheetLayout(chord_color=chord_color, chord_size=chord_size,
-                            lyric_color=lyric_color, lyric_size=lyric_size)
+                            lyric_color=lyric_color, lyric_size=lyric_size, capo_chord_color=capo_chord_color)
 
 
 def _uploaded_pdf(file: UploadFile, semitones: int, accidentals: str) -> io.BytesIO:
@@ -137,10 +142,13 @@ def _save_job(filename: Optional[str], semitones: int, summary: dict, pdf: bytes
 
 @app.post("/api/convert")
 def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
-                     accidentals: str = Form("auto"), layout: LayoutOptions = Depends(_export_layout)):
+                     accidentals: str = Form("auto"), capo_fret: int = Form(0, ge=0, le=MAX_CAPO_FRET),
+                     capo_accidentals: Optional[Accidentals] = Form(None),
+                     layout: LayoutOptions = Depends(_export_layout)):
     source = _uploaded_pdf(file, semitones, accidentals)
     try:
-        result = convert(source, semitones, PREFER[accidentals], layout=layout)
+        result = convert(source, semitones, PREFER[accidentals], layout=layout, capo_fret=capo_fret,
+                         capo_prefer=PREFER.get(capo_accidentals))
     except ScoreImportError as exc:
         raise HTTPException(422, str(exc))
     except Exception:
@@ -154,10 +162,13 @@ def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
 @app.post("/api/convert/chord-sheet")
 def convert_chord_sheet_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
                                  accidentals: str = Form("auto"),
+                                 capo_fret: int = Form(0, ge=0, le=MAX_CAPO_FRET),
+                                 capo_accidentals: Optional[Accidentals] = Form(None),
                                  layout: ChordSheetLayout = Depends(_chord_sheet_layout)):
     source = _uploaded_pdf(file, semitones, accidentals)
     try:
-        result = convert_chord_sheet(source, semitones, accidentals, layout=layout)
+        result = convert_chord_sheet(source, semitones, accidentals, layout=layout, capo_fret=capo_fret,
+                                     capo_prefer=capo_accidentals)
     except ScoreImportError as exc:
         raise HTTPException(422, str(exc))
     except Exception:
@@ -199,7 +210,7 @@ def get_preview(job_id: str, kind: str, page: int):
 
 @app.get("/")
 def index():
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -208,9 +219,18 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # --- entry point ----------------------------------------------------------------------------
 def run(host: str = "127.0.0.1", port: int = 8000, open_browser: bool = True) -> None:
     import uvicorn
-    if open_browser:
-        webbrowser.open(f"http://{host}:{port}")
-    uvicorn.run(app, host=host, port=port)
+
+    class LocalServer(uvicorn.Server):
+        async def startup(self, sockets=None) -> None:
+            await super().startup(sockets=sockets)
+            if self.started and open_browser:
+                active_port = self.servers[0].sockets[0].getsockname()[1]
+                url_host = f"[{host}]" if ":" in host else host
+                version = (STATIC_DIR / "index.html").stat().st_mtime_ns
+                url = f"http://{url_host}:{active_port}/?v={version}"
+                asyncio.get_running_loop().run_in_executor(None, webbrowser.open, url)
+
+    LocalServer(uvicorn.Config(app, host=host, port=port)).run()
 
 
 if __name__ == "__main__":

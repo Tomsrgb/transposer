@@ -4,6 +4,7 @@ from xml.etree import ElementTree
 
 import pytest
 
+from scoretranspose.chord_sheet import convert_chord_sheet
 from scoretranspose.model import Chord, ChordChange, Event, Measure, Pitch, Score
 from scoretranspose.musicxml import score_to_musicxml
 from scoretranspose.pdf_import import ScoreImportError, import_score
@@ -97,6 +98,12 @@ def test_rendering_works_from_a_worker_thread():
         assert pool.submit(convert, f, 2).result().pdf.startswith(b"%PDF")
 
 
+@pytest.mark.parametrize("export", [convert, convert_chord_sheet])
+def test_python_exports_reject_fractional_capo_frets(export):
+    with pytest.raises(ValueError, match="capo_fret must be an integer"):
+        export(SAMPLE, 0, capo_fret=2.5)
+
+
 def test_multistaff_export_keeps_bass_and_chord_onsets():
     melody = Event("melody", 32, pitch=Pitch(1, 0, 4))
     bass = Event("bass", 32, pitch=Pitch(6, -1, 2))
@@ -116,3 +123,9 @@ def test_multistaff_export_keeps_bass_and_chord_onsets():
     assert measures[1].findtext("direction/offset") == "16"
     assert measures[1].findtext("direction/direction-type/words") == "Si7"
     assert [note.findtext("staff") for note in measures[1].findall("note")] == ["1", "2"]
+
+    capo_measure = ElementTree.fromstring(score_to_musicxml(score, capo_fret=2)).findall("part/measure")[1]
+    chord = capo_measure.find("direction")
+    assert chord.findtext("direction-type/words") == "La7\nSi7"
+    assert chord.findtext("offset") == "16"
+    assert chord.findtext("staff") == "1"
