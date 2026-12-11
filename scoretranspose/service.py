@@ -6,7 +6,7 @@ from functools import partial
 from itertools import groupby
 from typing import Callable, List, Optional, Tuple
 
-from .layout import DEFAULT_LAYOUT, LayoutOptions
+from .layout import DEFAULT_LAYOUT, LayoutOptions, default_subtitle
 from .model import DIVISIONS, Score
 from .music import validate_capo_fret
 from .musicxml import score_to_musicxml
@@ -75,12 +75,6 @@ def preference_warnings(result: Score, prefer: int) -> List[str]:
         return ["Sharp key signatures are not possible for this shift (they would need more than 7 sharps), "
                 "so flats were used."]
     return []
-
-
-def default_subtitle(semitones: int) -> str:
-    if not semitones:
-        return ""
-    return f"Transposed {semitones:+d} semitone{'s' if abs(semitones) != 1 else ''}"
 
 
 def _engrave_sections(score: Score, layout: LayoutOptions,

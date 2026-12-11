@@ -7,6 +7,12 @@ from typing import Optional
 DEFAULT_SYSTEM_SPACING = 2  # staff spaces
 
 
+def default_subtitle(semitones: int) -> str:
+    if not semitones:
+        return ""
+    return f"Transposed {semitones:+d} semitone{'s' if abs(semitones) != 1 else ''}"
+
+
 @dataclass(frozen=True)
 class LayoutOptions:
     title_size: Optional[int] = None  # points, or the engraver's default

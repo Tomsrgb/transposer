@@ -29,7 +29,8 @@ scoretranspose-web                                       # opens http://127.0.0.
    Both PDF formats have separate **Chord color** and **Capo chord color** settings. The capo fret indication
    follows the capo chord color.
 
-   Chord sheets produce a selectable-text PDF and previews of the source and transposed chart. The importer looks
+   Chord sheets produce a selectable-text PDF that shows the semitone shift at the top of each page when transposed.
+   The app shows previews of the source and transposed chart. The importer looks
    for rows of letter-name chord symbols (`Em`, `C2`, `G/B`) above the lyrics. The output keeps the source
    word positions and skips blank pages. Chord-sheet export settings let you override chord and lyric colors and
    font sizes independently. Click a color swatch, pick a custom color, or keep the original. Larger text can increase

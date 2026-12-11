@@ -138,7 +138,7 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
     pdf = PdfReader(BytesIO(client.get(body["pdf_url"]).content))
     assert len(pdf.pages) == 1
     text = pdf.pages[0].extract_text()
-    for expected in ("F#m", "D2", "A/C#", "Bm", "Walk past the river", "Come into the light",
+    for expected in ("Transposed +2 semitones", "F#m", "D2", "A/C#", "Bm", "Walk past the river", "Come into the light",
                      "A song stays in this column"):
         assert expected in text
     assert post(source.getvalue()).status_code == 422
@@ -176,6 +176,7 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
     shape = texts["F#m"].find("{*}tspan")
     assert (shape.text, shape.get("fill")) == (" (Em)", "#006633")
     assert texts["Guitar capo 2"].get("fill") == "#006633"
+    assert float(texts["Transposed +2 semitones"].get("y")) < float(texts["Guitar capo 2"].get("y"))
     assert {(86, 0, 170), (0, 102, 51)} <= pdf_fill_colors(capo_pdf.pages[0])
 
     flats = client.post("/api/convert/chord-sheet", files=original_file,
@@ -189,6 +190,36 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
                            data={"semitones": "2", "chord_color": "red", "lyric_size": "25", "capo_fret": "13"})
     assert rejected.status_code == 422
     assert {error["loc"][-1] for error in rejected.json()["detail"]} == {"chord_color", "lyric_size", "capo_fret"}
+
+
+@pytest.mark.parametrize("shift,label", [("-1", "Transposed -1 semitone"), ("0", "")])
+def test_chord_sheet_transposition_label_on_multiple_pages(shift, label):
+    from reportlab.pdfgen import canvas
+
+    source = BytesIO()
+    chart = canvas.Canvas(source, pagesize=(400, 250))
+    chart.drawString(30, 236, "Em")
+    chart.drawString(30, 218, "Follow the river")
+    chart.showPage()
+    chart.drawString(30, 236, "Lyrics continue here")
+    chart.save()
+
+    response = client.post("/api/convert/chord-sheet",
+                           files={"file": ("chart.pdf", source.getvalue(), "application/pdf")},
+                           data={"semitones": shift})
+    assert response.status_code == 200, response.text
+    result = response.json()
+    pdf = PdfReader(BytesIO(client.get(result["pdf_url"]).content))
+    assert len(pdf.pages) == 2
+    for page, url in zip(pdf.pages, result["previews"]["transposed"]):
+        texts = ElementTree.fromstring(client.get(url).content).findall("{*}text")
+        if label:
+            assert label in page.extract_text()
+            assert texts[0].text == label
+            assert float(texts[1].get("y")) - float(texts[0].get("y")) > 12
+        else:
+            assert "Transposed" not in page.extract_text()
+            assert all(not element.text.startswith("Transposed") for element in texts)
 
 
 def test_staff_export_places_capo_shapes_above_the_sounding_chords():

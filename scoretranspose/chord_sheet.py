@@ -10,7 +10,7 @@ from xml.etree import ElementTree as XML
 import pdfplumber
 from pdfplumber.utils import cluster_objects
 
-from .layout import ChordSheetLayout
+from .layout import ChordSheetLayout, default_subtitle
 from .music import LETTERS, LETTER_PC, chromatic_note_name, validate_capo_fret
 from .pdf_import import PdfSource, ScoreImportError
 from .preview import rasterize_pages
@@ -190,20 +190,26 @@ def _baselines(words: Dict[_Word, _RenderedWord]) -> Dict[_Word, float]:
     return positions
 
 
-def _render_page(width: float, height: float, words: Dict[_Word, _RenderedWord], *, capo_fret: int,
-                 capo_color: Optional[str]) -> str:
+def _render_page(width: float, height: float, words: Dict[_Word, _RenderedWord], *,
+                 subtitle: str, capo_fret: int, capo_color: Optional[str]) -> str:
     import cairocffi as cairo
 
     context = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1))
     baselines = _baselines(words)
     bottom_margin = max(0, height - max(word.bottom for word in words))
     first_shape = next((rendered for rendered in words.values() if rendered.capo_suffix), None)
-    capo_size = 11
-    capo_bottom = 8 + capo_size
-    top_offset = 0
+    labels = [(subtitle, "#000000")] if subtitle else []
     if first_shape is not None:
+        labels.append((f"Guitar capo {capo_fret}", capo_color or first_shape.color))
+    family = "Liberation Sans"
+    label_size = 11
+    label_y = 17
+    label_step = 15
+    top_offset = 0
+    if labels:
         top = min(baselines[word] - rendered.size * .79 for word, rendered in words.items())
-        top_offset = max(0, capo_bottom + 6 - top)
+        header_bottom = label_y + (len(labels) - 1) * label_step + 8
+        top_offset = max(0, header_bottom - top)
     height = max(height, max(baselines[word] + rendered.size * .21 for word, rendered in words.items())
                  + bottom_margin + top_offset)
     svg = XML.Element("svg", {
@@ -212,12 +218,16 @@ def _render_page(width: float, height: float, words: Dict[_Word, _RenderedWord],
         "viewBox": f"0 0 {width} {height}",
     })
     XML.SubElement(svg, "rect", {"width": "100%", "height": "100%", "fill": "white"})
-    if first_shape is not None:
-        XML.SubElement(svg, "text", {
-            "x": f"{min(word.x for word in words):g}", "y": str(capo_bottom - 2),
-            "font-size": str(capo_size), "font-family": "Liberation Sans", "font-weight": "bold",
-            "fill": capo_color or first_shape.color,
-        }).text = f"Guitar capo {capo_fret}"
+    if labels:
+        context.select_font_face(family, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        context.set_font_size(label_size)
+        label_width = max(context.text_extents(text)[4] for text, _ in labels)
+        label_x = max(0, min(min(word.x for word in words), width - label_width - 8))
+        for index, (text, color) in enumerate(labels):
+            XML.SubElement(svg, "text", {
+                "x": f"{label_x:g}", "y": str(label_y + index * label_step),
+                "font-size": str(label_size), "font-family": family, "font-weight": "bold", "fill": color,
+            }).text = text
     for word, rendered in words.items():
         x = word.x
         size = rendered.size
@@ -225,7 +235,6 @@ def _render_page(width: float, height: float, words: Dict[_Word, _RenderedWord],
         font = word.font.lower()
         bold = "bold" in font
         italic = "italic" in font or "oblique" in font
-        family = "Liberation Sans"
         weight = "bold" if bold else "normal"
         slant = "italic" if italic else "normal"
         combined = rendered.text + rendered.capo_suffix
@@ -274,6 +283,7 @@ def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
     pages = []
     indices = []
     count = 0
+    subtitle = default_subtitle(semitones)
     capo_shift = semitones - capo_fret % 12
     capo_spelling = capo_prefer or prefer
     respell_capo = capo_prefer in ("sharps", "flats")
@@ -302,7 +312,7 @@ def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
                     )
                 else:
                     rendered[word] = _RenderedWord(word.text, word.size, word.color)
-            pages.append(_render_page(page.width, page.height, rendered,
+            pages.append(_render_page(page.width, page.height, rendered, subtitle=subtitle,
                                       capo_fret=capo_fret, capo_color=layout.capo_chord_color))
             indices.append(index)
     if not count:
