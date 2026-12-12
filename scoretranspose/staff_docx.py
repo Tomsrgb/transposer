@@ -1,12 +1,22 @@
 """Build an editable chord-and-lyrics document from the transposed score."""
 from __future__ import annotations
 
+import sys
 from collections import defaultdict
 from dataclasses import replace
 from itertools import groupby
 from typing import Dict, Iterator, List, Optional, Sequence, Tuple
 
-import cairocffi as cairo
+try:
+    import cairocffi as cairo
+except OSError as exc:
+    if sys.platform == "win32":
+        raise RuntimeError(
+            "Cairo could not be loaded. Install 64-bit Cairo with MSYS2 UCRT64 and set "
+            "CAIROCFFI_DLL_DIRECTORIES to its ucrt64\\bin directory before running Score Transposer. "
+            "See the Windows setup in README.md."
+        ) from exc
+    raise
 
 from .chord_sheet_render import SVG_FONT, ChordSheetPage, PlacedText, TextRun, render_docx
 from .layout import LayoutOptions

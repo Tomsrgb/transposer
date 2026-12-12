@@ -5,11 +5,48 @@ Bands often find scores online that are not in the right key: load the PDF, pick
 
 ## Quick start
 
+Run these commands from the repository folder.
+
+### Linux
+
+Install Python 3.9 or newer, its virtual environment support, and Cairo. On Debian or Ubuntu:
+
 ```bash
-python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[web]"
-scoretranspose-web                                       # opens http://127.0.0.1:8000
+sudo apt install python3-venv libcairo2
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[web]"
+scoretranspose-web
 ```
+
+### Windows 10 (1809 or newer) or Windows 11
+
+Install the x86-64 versions of [Python 3.12](https://www.python.org/downloads/windows/) and [MSYS2](https://www.msys2.org/).
+Open **MSYS2 UCRT64** from the Start menu and run `pacman -Syu`. If the update asks you to close the
+terminal, reopen **MSYS2 UCRT64** and run the update again. Then install the
+[Cairo runtime](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-cairo).
+
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-cairo
+```
+
+Open **PowerShell** in the repository folder and run these commands.
+
+```powershell
+py -3.12 -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install -e ".[web]"
+$env:CAIROCFFI_DLL_DIRECTORIES = 'C:\msys64\ucrt64\bin'
+& .\.venv\Scripts\python.exe -c "import cairocffi; print(cairocffi.cairo_version_string())"
+& .\.venv\Scripts\scoretranspose-web.exe
+```
+
+If you installed MSYS2 elsewhere, use the full path to its `ucrt64\bin` folder. Set the environment
+variable again in each new PowerShell session. The import check prints the Cairo version when the DLL
+and its dependencies are available. These commands run directly from the virtual environment, so you can skip activation.
+
+### Using the app
+
+Open <http://127.0.0.1:8000> if the browser did not open automatically. Press **Ctrl+C** in the terminal to stop the server.
 
 1. **Score**: drop the PDF (or click to choose it), then choose **Staff notation (MuseScore)** or
    **Chord sheet (chords above lyrics)**.
@@ -39,13 +76,35 @@ scoretranspose-web                                       # opens http://127.0.0.
    lyrics, and capo annotations. Staff notation is omitted from this download.
    Upload it to Google Drive and open it with Google Docs to edit it.
 
-Command line, without the web app:
+To transpose from the command line on Linux, run the following in the activated environment.
 
 ```bash
 scoretranspose score.pdf -s 2 --capo 2 -o score_plus2.pdf --musicxml score_plus2.musicxml
 ```
 
-Tests: `pip install -e ".[dev,web]" && pytest`
+On Windows, use the same PowerShell session with Cairo configured.
+
+```powershell
+& .\.venv\Scripts\scoretranspose.exe score.pdf -s 2 --capo 2 -o score_plus2.pdf --musicxml score_plus2.musicxml
+```
+
+## Development and tests
+
+Use the setup for your platform above, then install the test dependencies and run pytest.
+
+```bash
+python -m pip install -e ".[dev,web]"
+python -m pytest -ra
+```
+
+```powershell
+& .\.venv\Scripts\python.exe -m pip install -e ".[dev,web]"
+& .\.venv\Scripts\python.exe -m pytest -ra
+```
+
+GitHub Actions runs the tests on Linux and Windows. The default suite generates PDFs for both conversion modes.
+To also run the tests for the original sample score, place a copy of the vector PDF at
+`tests/data/noel_des_enfants_du_monde.pdf`. Pytest reports those cases as skipped when the file is absent.
 
 ## Architecture
 

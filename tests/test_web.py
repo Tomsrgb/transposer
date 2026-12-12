@@ -1,7 +1,6 @@
 """Tests of the HTTP API."""
 from html.parser import HTMLParser
 from io import BytesIO
-from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
@@ -10,7 +9,6 @@ from pypdf import PdfReader
 
 from scoretranspose.web.app import app
 
-SAMPLE = Path(__file__).parent / "data" / "noel_des_enfants_du_monde.pdf"
 client = TestClient(app)
 
 
@@ -30,6 +28,19 @@ def test_index_and_static_files():
     assert 'id="dl-docx" class="button" href="#" hidden>Download Doc <span class="beta-badge">BETA</span></a>' in page.text
     assert page.headers["cache-control"] == "no-cache"
     assert client.get("/static/app.js").status_code == 200
+
+
+def test_staff_conversion_with_generated_pdf(staff_pdf):
+    response = post(staff_pdf.read_bytes(), name="Test score.pdf")
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["summary"]["bars"] == result["summary"]["notes"] == 1
+    assert result["summary"]["warnings"] == []
+    assert client.get(result["pdf_url"]).content.startswith(b"%PDF")
+    assert b"<step>C</step>" in client.get(result["musicxml_url"]).content
+    assert client.get(result["docx_url"]).content.startswith(b"PK")
+    assert client.get(result["previews"]["source"][0]).content.startswith(b"\x89PNG")
+    assert b"<svg" in client.get(result["previews"]["transposed"][0]).content
 
 
 def test_export_fields_match_the_api_constraints():
@@ -83,10 +94,10 @@ def test_export_fields_match_the_api_constraints():
         assert field.get("value", "") == str(schema.get("default", ""))
 
 
-def test_convert_and_download():
+def test_convert_and_download(sample_pdf):
     from docx import Document
 
-    r = post(SAMPLE.read_bytes(), "2", name="Noël des enfants.pdf", title_size="")
+    r = post(sample_pdf.read_bytes(), "2", name="Noël des enfants.pdf", title_size="")
     assert r.status_code == 200, r.text
     body = r.json()
     docx = client.get(body["docx_url"])
@@ -294,8 +305,8 @@ def test_chord_sheet_transposition_label_on_multiple_pages(shift, label):
             assert all(not element.text.startswith("Transposed") for element in texts)
 
 
-def test_staff_export_places_capo_shapes_above_the_sounding_chords():
-    response = post(SAMPLE.read_bytes(), semitones="2", capo_fret="2")
+def test_staff_export_places_capo_shapes_above_the_sounding_chords(sample_pdf):
+    response = post(sample_pdf.read_bytes(), semitones="2", capo_fret="2")
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["summary"]["key_changes"] == [[1, 3], [0, 2]]
@@ -321,8 +332,8 @@ def test_staff_export_places_capo_shapes_above_the_sounding_chords():
     assert "Mim" in pdf_text and "Fa#m" in pdf_text
 
 
-def test_staff_capo_spelling_is_independent_of_the_score_preference():
-    response = post(SAMPLE.read_bytes(), semitones="2", accidentals="sharps",
+def test_staff_capo_spelling_is_independent_of_the_score_preference(sample_pdf):
+    response = post(sample_pdf.read_bytes(), semitones="2", accidentals="sharps",
                     capo_fret="1", capo_accidentals="flats")
     assert response.status_code == 200, response.text
     body = response.json()
@@ -333,10 +344,10 @@ def test_staff_capo_spelling_is_independent_of_the_score_preference():
     assert "Sibm" in pdf.pages[0].extract_text()
 
 
-def test_staff_capo_color_applies_to_the_upper_chords_and_fret_indication():
+def test_staff_capo_color_applies_to_the_upper_chords_and_fret_indication(sample_pdf):
     from docx import Document
 
-    response = post(SAMPLE.read_bytes(), capo_fret="2", chord_color="#842b64",
+    response = post(sample_pdf.read_bytes(), capo_fret="2", chord_color="#842b64",
                     capo_chord_color="#006633", title_size="22")
     assert response.status_code == 200, response.text
     body = response.json()
@@ -365,8 +376,8 @@ def test_staff_capo_color_applies_to_the_upper_chords_and_fret_indication():
         assert next(str(run.font.color.rgb) for run in runs if run.text == text) == color
 
 
-def test_export_settings_change_the_rendered_title_and_staff_position():
-    content = SAMPLE.read_bytes()
+def test_export_settings_change_the_rendered_title_and_staff_position(sample_pdf):
+    content = sample_pdf.read_bytes()
     baseline = post(content, title_size="14", extra_title_gap="0")
     resized = post(content, title_size="26", extra_title_gap="0")
     customized = post(content, title_size="26", extra_title_gap="5")
@@ -391,8 +402,8 @@ def test_export_settings_change_the_rendered_title_and_staff_position():
     assert musicxml.find("credit/credit-words").attrib["font-size"] == "26"
 
 
-def test_staff_chord_color_reaches_the_pdf_preview_and_musicxml():
-    response = post(SAMPLE.read_bytes(), chord_color="#842b64", title_size="20")
+def test_staff_chord_color_reaches_the_pdf_preview_and_musicxml(sample_pdf):
+    response = post(sample_pdf.read_bytes(), chord_color="#842b64", title_size="20")
     assert response.status_code == 200, response.text
     body = response.json()
     xml = ElementTree.fromstring(client.get(body["musicxml_url"]).content)
@@ -409,8 +420,8 @@ def test_staff_chord_color_reaches_the_pdf_preview_and_musicxml():
     assert (132, 43, 100) in pdf_fill_colors(pdf.pages[0])
 
 
-def test_system_spacing_increases_the_gap_and_paginates_the_export():
-    content = SAMPLE.read_bytes()
+def test_system_spacing_increases_the_gap_and_paginates_the_export(sample_pdf):
+    content = sample_pdf.read_bytes()
     baseline = post(content, title_size="26")
     expanded = post(content, title_size="26", system_spacing="24")
     assert baseline.status_code == expanded.status_code == 200
@@ -447,8 +458,8 @@ def test_system_spacing_increases_the_gap_and_paginates_the_export():
     ({"capo_accidentals": "invalid"}, 422),
     ({"capo_chord_color": "green"}, 422),
 ])
-def test_validation(kwargs, status):
-    assert post(SAMPLE.read_bytes(), **kwargs).status_code == status
+def test_validation(staff_pdf, kwargs, status):
+    assert post(staff_pdf.read_bytes(), **kwargs).status_code == status
 
 
 def test_rejects_non_pdf_and_non_score():

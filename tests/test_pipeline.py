@@ -1,11 +1,11 @@
-"""End-to-end tests on the example score (Noël des enfants du monde)."""
+"""End-to-end tests on generated and sample scores."""
 from io import BytesIO
-from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
 
 from scoretranspose.chord_sheet import convert_chord_sheet
+from scoretranspose.cli import main
 from scoretranspose.layout import DEFAULT_LAYOUT
 from scoretranspose.model import Chord, ChordChange, Event, Lyric, Measure, Pitch, Score
 from scoretranspose.musicxml import score_to_musicxml
@@ -14,12 +14,10 @@ from scoretranspose.service import bar_warnings, convert
 from scoretranspose.staff_docx import render_staff_docx
 from scoretranspose.transpose import transpose_score
 
-SAMPLE = Path(__file__).parent / "data" / "noel_des_enfants_du_monde.pdf"
-
 
 @pytest.fixture(scope="module")
-def score():
-    return import_score(str(SAMPLE))
+def score(sample_pdf):
+    return import_score(sample_pdf)
 
 
 def test_import_structure(score):
@@ -62,8 +60,8 @@ def test_last_bar_accidental(score):
     assert "<accidental>sharp</accidental>" in score_to_musicxml(up)
 
 
-def test_convert_produces_a_pdf():
-    with open(SAMPLE, "rb") as f:
+def test_convert_produces_a_pdf(sample_pdf):
+    with sample_pdf.open("rb") as f:
         result = convert(f, 2)
     assert result.pdf.startswith(b"%PDF")
     assert result.summary.key_changes == [(1, 3), (0, 2)]   # 1 sharp -> 3 sharps, then C -> 2 sharps
@@ -74,11 +72,11 @@ def test_convert_produces_a_pdf():
     assert "Transposed +2 semitones" in result.musicxml
 
 
-def test_unhonourable_preference_is_reported():
-    with open(SAMPLE, "rb") as f:
+def test_unhonourable_preference_is_reported(sample_pdf):
+    with sample_pdf.open("rb") as f:
         result = convert(f, -3, prefer=-1)      # flats preferred, but the first section would need 8 flats
     assert any("Flat key signatures are not possible" in w for w in result.summary.warnings)
-    with open(SAMPLE, "rb") as f:
+    with sample_pdf.open("rb") as f:
         assert convert(f, 1, prefer=-1).summary.warnings == []     # +1: flats work (4 and 5 flats)
 
 
@@ -94,17 +92,24 @@ def test_import_rejects_non_music_pdfs(tmp_path):
         import_score(str(bogus))
 
 
-def test_rendering_works_from_a_worker_thread():
+def test_rendering_works_from_a_worker_thread(staff_pdf):
     """The web server converts in worker threads; Verovio must find its fonts there too."""
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(1) as pool, open(SAMPLE, "rb") as f:
+    with ThreadPoolExecutor(1) as pool, staff_pdf.open("rb") as f:
         assert pool.submit(convert, f, 2).result().pdf.startswith(b"%PDF")
+
+
+def test_cli_conversion_with_generated_pdf(staff_pdf):
+    musicxml = staff_pdf.with_suffix(".musicxml")
+    assert main([str(staff_pdf), "-s", "2", "--musicxml", str(musicxml)]) == 0
+    assert staff_pdf.with_name("Test score_transposed.pdf").read_bytes().startswith(b"%PDF")
+    assert "Transposed +2 semitones" in musicxml.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("export", [convert, convert_chord_sheet])
 def test_python_exports_reject_fractional_capo_frets(export):
     with pytest.raises(ValueError, match="capo_fret must be an integer"):
-        export(SAMPLE, 0, capo_fret=2.5)
+        export(BytesIO(), 0, capo_fret=2.5)
 
 
 def test_staff_docx_keeps_chord_changes_and_alternate_lyrics():
