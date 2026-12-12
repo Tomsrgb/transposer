@@ -43,7 +43,7 @@ jobs:
         run: python -m pip install -e ".[dev,web]"
       - name: Verify Cairo and the CLI entry point
         run: |
-          python -c "import cairocffi; print(cairocffi.cairo_version_string())"
+          python -c "import scoretranspose.web.app, cairocffi; print(cairocffi.cairo_version_string())"
           scoretranspose --help
       - name: Run tests
         run: python -m pytest -ra

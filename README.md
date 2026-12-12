@@ -35,14 +35,12 @@ Open **PowerShell** in the repository folder and run these commands.
 ```powershell
 py -3.12 -m venv .venv
 & .\.venv\Scripts\python.exe -m pip install -e ".[web]"
-$env:CAIROCFFI_DLL_DIRECTORIES = 'C:\msys64\ucrt64\bin'
-& .\.venv\Scripts\python.exe -c "import cairocffi; print(cairocffi.cairo_version_string())"
 & .\.venv\Scripts\scoretranspose-web.exe
 ```
 
-If you installed MSYS2 elsewhere, use the full path to its `ucrt64\bin` folder. Set the environment
-variable again in each new PowerShell session. The import check prints the Cairo version when the DLL
-and its dependencies are available. These commands run directly from the virtual environment, so you can skip activation.
+The app and CLI automatically look for Cairo in `C:\msys64\ucrt64\bin`. If you installed MSYS2
+elsewhere, set `$env:CAIROCFFI_DLL_DIRECTORIES = 'D:\msys64\ucrt64\bin'` with your actual path
+before starting either command in each new PowerShell session. You can skip virtual environment activation.
 
 ### Using the app
 
