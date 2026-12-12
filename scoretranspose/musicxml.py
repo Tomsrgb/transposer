@@ -7,10 +7,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from .layout import DEFAULT_LAYOUT, LayoutOptions
 from .model import DIVISIONS, NOTE_TYPE_BY_VALUE, Chord, Event, Measure, Score
-from .music import (
-    LETTERS, choose_dfifths, format_chord, key_alter, transpose_chord, transpose_chord_chromatically,
-    validate_capo_fret,
-)
+from .music import LETTERS, format_chord, key_alter, staff_capo_transposer, validate_capo_fret
 
 _ACCIDENTAL = {0: "natural", 1: "sharp", 2: "double-sharp", -1: "flat", -2: "flat-flat"}
 _DEFAULT_TITLE_SIZE = 22
@@ -54,22 +51,12 @@ def score_to_musicxml(score: Score, layout: LayoutOptions = DEFAULT_LAYOUT, *,
     previous_key = None
     full_clefs = max((m.clefs for m in score.measures), key=len, default=("G",))
     previous_clefs = ()
-    # Use the equivalent shift within half an octave when spelling chord shapes.
-    capo_shift = (6 - capo_fret) % 12 - 6
     write_chord = partial(_chord_xml, color=chord_color, capo_color=capo_color)
-    if capo_fret and capo_prefer:
-        capo = partial(transpose_chord_chromatically, semitones=capo_shift, flats=capo_prefer < 0)
-        write_chord = partial(write_chord, capo=capo)
-    auto_prefer = prefer if capo_prefer is None else 0
     for index, measure in enumerate(score.measures):
-        measure_chord = write_chord
-        if capo_fret and not capo_prefer:
-            dfifths = choose_dfifths((measure.key_fifths,), capo_shift, auto_prefer)
-            capo = partial(transpose_chord, semitones=capo_shift, dfifths=dfifths)
-            measure_chord = partial(write_chord, capo=capo)
+        capo = staff_capo_transposer(measure.key_fifths, capo_fret, prefer, capo_prefer)
         out += _measure_xml(score, measure, first=index == 0, previous_key=previous_key,
                             previous_clefs=previous_clefs, full_clefs=full_clefs,
-                            write_chord=measure_chord)
+                            write_chord=partial(write_chord, capo=capo))
         previous_key = measure.key_fifths
         previous_clefs = measure.clefs
     out += ["</part>", "</score-partwise>"]

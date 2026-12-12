@@ -1,14 +1,17 @@
 """End-to-end tests on the example score (Noël des enfants du monde)."""
+from io import BytesIO
 from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
 
 from scoretranspose.chord_sheet import convert_chord_sheet
-from scoretranspose.model import Chord, ChordChange, Event, Measure, Pitch, Score
+from scoretranspose.layout import DEFAULT_LAYOUT
+from scoretranspose.model import Chord, ChordChange, Event, Lyric, Measure, Pitch, Score
 from scoretranspose.musicxml import score_to_musicxml
 from scoretranspose.pdf_import import ScoreImportError, import_score
 from scoretranspose.service import bar_warnings, convert
+from scoretranspose.staff_docx import render_staff_docx
 from scoretranspose.transpose import transpose_score
 
 SAMPLE = Path(__file__).parent / "data" / "noel_des_enfants_du_monde.pdf"
@@ -102,6 +105,22 @@ def test_rendering_works_from_a_worker_thread():
 def test_python_exports_reject_fractional_capo_frets(export):
     with pytest.raises(ValueError, match="capo_fret must be an integer"):
         export(SAMPLE, 0, capo_fret=2.5)
+
+
+def test_staff_docx_keeps_chord_changes_and_alternate_lyrics():
+    from docx import Document
+
+    first = Event("first", 16, pitch=Pitch(0, 0, 4), chords=[Chord(0)],
+                  lyrics={1: Lyric("Hel", "begin"), 2: Lyric("Safe", "single")})
+    second = Event("second", 16, pitch=Pitch(4, 0, 4),
+                   lyrics={1: Lyric("lo", "end"), 2: Lyric("home", "single")})
+    measure = Measure(1, 0, 0, [first, second],
+                      chord_changes=(ChordChange(1, 0, Chord(0)), ChordChange(1, 16, Chord(4, bass=6))))
+    score = Score(measures=[measure])
+    word = render_staff_docx(score, DEFAULT_LAYOUT, capo_fret=0, prefer=0, capo_prefer=None)
+    paragraphs = [" ".join(p.text.split()) for p in Document(BytesIO(word)).paragraphs]
+    assert paragraphs == ["Do Sol/Si", "Hello", "Safe home"]
+    assert render_staff_docx(Score(), DEFAULT_LAYOUT, capo_fret=0, prefer=0, capo_prefer=None) is None
 
 
 def test_multistaff_export_keeps_bass_and_chord_onsets():

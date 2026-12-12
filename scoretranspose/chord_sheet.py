@@ -5,11 +5,11 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Dict, Iterator, List, Match, Optional, Set, Tuple
-from xml.etree import ElementTree as XML
 
 import pdfplumber
 from pdfplumber.utils import cluster_objects
 
+from .chord_sheet_render import SVG_FONT, ChordSheetPage, PlacedText, TextRun, render_docx, render_svg
 from .layout import ChordSheetLayout, default_subtitle
 from .music import LETTERS, LETTER_PC, chromatic_note_name, validate_capo_fret
 from .pdf_import import PdfSource, ScoreImportError
@@ -28,6 +28,7 @@ class ChordSheetExport:
     preview_svgs: List[str]
     source_pngs: List[bytes]
     chord_count: int
+    docx: bytes
 
 
 @dataclass(frozen=True, eq=False)
@@ -57,6 +58,7 @@ class _RenderedWord:
     size: float
     color: str
     capo_suffix: str = ""
+    is_chord: bool = False
 
 
 def _transpose_symbol(text: str, chord: Match[str], shift: int, prefer: str, *, respell: bool = False) -> str:
@@ -190,8 +192,8 @@ def _baselines(words: Dict[_Word, _RenderedWord]) -> Dict[_Word, float]:
     return positions
 
 
-def _render_page(width: float, height: float, words: Dict[_Word, _RenderedWord], *,
-                 subtitle: str, capo_fret: int, capo_color: Optional[str]) -> str:
+def _layout_page(width: float, height: float, words: Dict[_Word, _RenderedWord], *,
+                 subtitle: str, capo_fret: int, capo_color: Optional[str]) -> ChordSheetPage:
     import cairocffi as cairo
 
     context = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1))
@@ -201,7 +203,6 @@ def _render_page(width: float, height: float, words: Dict[_Word, _RenderedWord],
     labels = [(subtitle, "#000000")] if subtitle else []
     if first_shape is not None:
         labels.append((f"Guitar capo {capo_fret}", capo_color or first_shape.color))
-    family = "Liberation Sans"
     label_size = 11
     label_y = 17
     label_step = 15
@@ -212,22 +213,15 @@ def _render_page(width: float, height: float, words: Dict[_Word, _RenderedWord],
         top_offset = max(0, header_bottom - top)
     height = max(height, max(baselines[word] + rendered.size * .21 for word, rendered in words.items())
                  + bottom_margin + top_offset)
-    svg = XML.Element("svg", {
-        "xmlns": "http://www.w3.org/2000/svg",
-        "width": f"{width}pt", "height": f"{height}pt",
-        "viewBox": f"0 0 {width} {height}",
-    })
-    XML.SubElement(svg, "rect", {"width": "100%", "height": "100%", "fill": "white"})
+    placed = []
     if labels:
-        context.select_font_face(family, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        context.select_font_face(SVG_FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
         context.set_font_size(label_size)
-        label_width = max(context.text_extents(text)[4] for text, _ in labels)
-        label_x = max(0, min(min(word.x for word in words), width - label_width - 8))
-        for index, (text, color) in enumerate(labels):
-            XML.SubElement(svg, "text", {
-                "x": f"{label_x:g}", "y": str(label_y + index * label_step),
-                "font-size": str(label_size), "font-family": family, "font-weight": "bold", "fill": color,
-            }).text = text
+        advances = [context.text_extents(text)[4] for text, _ in labels]
+        label_x = max(0, min(min(word.x for word in words), width - max(advances) - 8))
+        for index, ((text, color), advance) in enumerate(zip(labels, advances)):
+            placed.append(PlacedText(label_x, label_y + index * label_step, label_size, advance,
+                                     (TextRun(text, color),), bold=True))
     for word, rendered in words.items():
         x = word.x
         size = rendered.size
@@ -235,22 +229,16 @@ def _render_page(width: float, height: float, words: Dict[_Word, _RenderedWord],
         font = word.font.lower()
         bold = "bold" in font
         italic = "italic" in font or "oblique" in font
-        weight = "bold" if bold else "normal"
-        slant = "italic" if italic else "normal"
         combined = rendered.text + rendered.capo_suffix
-        attributes = {
-            "x": f"{x:g}", "y": f"{baseline:g}", "font-size": f"{size:g}",
-            "font-family": family, "font-weight": weight, "font-style": slant,
-            "fill": rendered.color,
-        }
+        context.select_font_face(
+            SVG_FONT, cairo.FONT_SLANT_ITALIC if italic else cairo.FONT_SLANT_NORMAL,
+            cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL,
+        )
+        context.set_font_size(size)
+        advance = context.text_extents(combined)[4]
+        scale = 1.0
         if combined != word.text or size != word.size:
             # Fit resized text to its source anchor without covering the next word.
-            context.select_font_face(
-                family, cairo.FONT_SLANT_ITALIC if italic else cairo.FONT_SLANT_NORMAL,
-                cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL,
-            )
-            context.set_font_size(size)
-            advance = context.text_extents(combined)[4]
             gap = max(2, size * .22) if size != word.size else 2
             right = min(
                 (other.x - gap for other in words if other.x > x and abs(other.top - word.top) <= 2),
@@ -259,21 +247,20 @@ def _render_page(width: float, height: float, words: Dict[_Word, _RenderedWord],
             fit_to_gap = size != word.size or bool(rendered.capo_suffix)
             available = max(1, right - x) if fit_to_gap else max(word.right, right) - x
             if advance > available:
-                attributes["transform"] = f"translate({x:g},0) scale({available / advance:g},1)"
-                attributes["x"] = "0"
-        element = XML.SubElement(svg, "text", attributes)
+                scale = available / advance
         if rendered.capo_suffix and capo_color:
-            element.text = rendered.text
-            XML.SubElement(element, "tspan", {"fill": capo_color}).text = rendered.capo_suffix
+            runs = (TextRun(rendered.text, rendered.color), TextRun(rendered.capo_suffix, capo_color))
         else:
-            element.text = combined
-    return XML.tostring(svg, encoding="unicode")
+            runs = (TextRun(combined, rendered.color),)
+        placed.append(PlacedText(x, baseline, size, advance * scale, runs, bold, italic, scale,
+                                 source_right=word.right, is_chord=rendered.is_chord))
+    return ChordSheetPage(width, height, placed, heading_count=len(labels))
 
 
 def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
                         layout: ChordSheetLayout = ChordSheetLayout(), *,
                         capo_fret: int = 0, capo_prefer: Optional[str] = None) -> ChordSheetExport:
-    """Read positioned text and return a PDF and previews for the chord-sheet workflow."""
+    """Read positioned text and return a PDF, an editable DOCX, and previews."""
     validate_capo_fret(capo_fret)
     try:
         document = pdfplumber.open(source)
@@ -304,6 +291,7 @@ def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
                         capo_suffix = f" ({shape})"
                     rendered[word] = _RenderedWord(
                         text, layout.chord_size or word.size, layout.chord_color or word.color, capo_suffix,
+                        is_chord=True,
                     )
                     count += 1
                 elif word in lyrics:
@@ -312,11 +300,15 @@ def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
                     )
                 else:
                     rendered[word] = _RenderedWord(word.text, word.size, word.color)
-            pages.append(_render_page(page.width, page.height, rendered, subtitle=subtitle,
+            pages.append(_layout_page(page.width, page.height, rendered, subtitle=subtitle,
                                       capo_fret=capo_fret, capo_color=layout.capo_chord_color))
             indices.append(index)
     if not count:
         raise ScoreImportError(
             "No chord rows found. Choose a text PDF with chords on separate lines above the lyrics."
         )
-    return ChordSheetExport(svg_pages_to_pdf(pages, page_size=None), pages, rasterize_pages(source, indices), count)
+    previews = [render_svg(page) for page in pages]
+    return ChordSheetExport(
+        pdf=svg_pages_to_pdf(previews, page_size=None), preview_svgs=previews,
+        source_pngs=rasterize_pages(source, indices), chord_count=count, docx=render_docx(pages),
+    )

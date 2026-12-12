@@ -20,7 +20,7 @@ scoretranspose-web                                       # opens http://127.0.0.
    show the shape in parentheses, such as `F#m (Em)` for capo 2.
 3. In **PDF settings**, use **Spacing**, **Text settings**, and **Chord settings** to format the export, then
    create the PDF. Spacing controls are available for staff notation. The result shows the new key signature, download buttons
-   (PDF and MusicXML) and a **side-by-side comparison** for staff scores:
+   (PDF, MusicXML and an editable chord-and-lyrics DOCX) and a **side-by-side comparison** for staff scores:
    - left: your original PDF (or, with the drop-down, the original *as read by the tool*, rebuilt without transposition);
    - right: the transposed score, with the same bars on each line so you can check line by line.
 
@@ -35,6 +35,9 @@ scoretranspose-web                                       # opens http://127.0.0.
    word positions and skips blank pages. Chord-sheet export settings let you override chord and lyric colors and
    font sizes independently. Click a color swatch, pick a custom color, or keep the original. Larger text can increase
    the row spacing and page height.
+   In both modes, use **Download Doc** for an editable, single-column `.docx` with the transposed chords,
+   lyrics, and capo annotations. Staff notation is omitted from this download.
+   Upload it to Google Drive and open it with Google Docs to edit it.
 
 Command line, without the web app:
 
@@ -85,9 +88,10 @@ the score preference.
 | Endpoint | Description |
 |---|---|
 | `POST /api/convert` | multipart: `file` (PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`), optional `title_size` (8–36 pt), optional `extra_title_gap` (0–11 staff spaces), optional `system_spacing` (0–24 staff spaces, default 2), optional `chord_color` (`#RRGGBB`). Both spacing settings apply to the PDF and preview. Returns JSON with summary, preview and download URLs. |
-| `POST /api/convert/chord-sheet` | multipart: `file` (text PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`), optional `chord_color` and `lyric_color` (`#RRGGBB`), optional `chord_size` and `lyric_size` (8–24 pt) → JSON with chord count, preview and PDF download URLs |
+| `POST /api/convert/chord-sheet` | multipart: `file` (text PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`), optional `chord_color` and `lyric_color` (`#RRGGBB`), optional `chord_size` and `lyric_size` (8–24 pt) → JSON with chord count, preview, PDF and DOCX download URLs |
 | `GET /api/jobs/{id}/pdf` | the PDF (`?download=true` to force a download) |
 | `GET /api/jobs/{id}/musicxml` | the MusicXML |
+| `GET /api/jobs/{id}/docx` | the editable chord-and-lyrics DOCX |
 | `GET /api/jobs/{id}/preview/{kind}/{n}` | comparison pages: `kind` = `source` (PNG of your PDF), `original` (SVG, re-engraved without transposition) or `transposed` (SVG) |
 
 Results (including your uploaded score's picture) are kept in the system temp folder for one hour, then deleted.

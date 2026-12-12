@@ -27,6 +27,7 @@ def pdf_fill_colors(page):
 def test_index_and_static_files():
     page = client.get("/")
     assert "Score Transposer" in page.text
+    assert 'id="dl-docx" class="button" href="#" hidden>Download Doc</a>' in page.text
     assert page.headers["cache-control"] == "no-cache"
     assert client.get("/static/app.js").status_code == 200
 
@@ -83,9 +84,20 @@ def test_export_fields_match_the_api_constraints():
 
 
 def test_convert_and_download():
+    from docx import Document
+
     r = post(SAMPLE.read_bytes(), "2", name="Noël des enfants.pdf", title_size="")
     assert r.status_code == 200, r.text
     body = r.json()
+    docx = client.get(body["docx_url"])
+    assert docx.status_code == 200
+    assert ".docx" in docx.headers["content-disposition"]
+    score_doc = Document(BytesIO(docx.content))
+    paragraphs = [" ".join(paragraph.text.split()) for paragraph in score_doc.paragraphs]
+    assert "Transposed +2 semitones" in paragraphs
+    assert any("Enfant de Palestine" in paragraph for paragraph in paragraphs)
+    assert any("Sim" in paragraph and "Fa#m" in paragraph for paragraph in paragraphs)
+    assert not score_doc.inline_shapes
     assert body["summary"]["bars"] == 18 and body["summary"]["warnings"] == []
     pdf = client.get(body["pdf_url"] + "?download=true")
     assert pdf.content.startswith(b"%PDF")
@@ -103,6 +115,7 @@ def test_convert_and_download():
 
 
 def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
+    from docx import Document
     from reportlab.pdfgen import canvas
 
     source = BytesIO()
@@ -121,6 +134,8 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
     chart.drawString(320, 685, "A song stays in this column")
     chart.drawString(45, 667, "Voices across the river")
     chart.drawString(320, 667, "The lyrics continue here")
+    footer = "This note applies to both verses wherever they appear on the page."
+    chart.drawString(45, 610, footer)
     chart.showPage()
     chart.showPage()
     chart.save()
@@ -159,6 +174,12 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
     assert float(words["Walk"]["y"]) - float(words["F#m"]["y"]) > 18
     styled_pdf = PdfReader(BytesIO(client.get(styled_body["pdf_url"]).content))
     assert "F#m" in styled_pdf.pages[0].extract_text()
+    styled_doc = Document(BytesIO(client.get(styled_body["docx_url"]).content))
+    runs = [run for paragraph in styled_doc.paragraphs for run in paragraph.runs]
+    chord = next(run for run in runs if run.text == "F#m")
+    lyric = next(run for run in runs if run.text == "Walk")
+    assert (chord.font.size.pt, str(chord.font.color.rgb)) == (24, "5600AA")
+    assert (lyric.font.size.pt, str(lyric.font.color.rgb)) == (22, "006633")
 
     capo = client.post("/api/convert/chord-sheet", files=original_file,
                        data={"semitones": "2", "capo_fret": "2", "chord_color": "#5600aa",
@@ -178,6 +199,27 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
     assert texts["Guitar capo 2"].get("fill") == "#006633"
     assert float(texts["Transposed +2 semitones"].get("y")) < float(texts["Guitar capo 2"].get("y"))
     assert {(86, 0, 170), (0, 102, 51)} <= pdf_fill_colors(capo_pdf.pages[0])
+    doc = client.get(capo_body["docx_url"])
+    assert doc.status_code == 200
+    assert doc.headers["content-type"] == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    assert doc.headers["content-disposition"] == 'attachment; filename="chart_plus2.docx"'
+    chart_doc = Document(BytesIO(doc.content))
+    paragraphs = [paragraph.text for paragraph in chart_doc.paragraphs]
+    assert any("Transposed +2 semitones" in text for text in paragraphs)
+    assert any("Walk past the river" in text for text in paragraphs)
+    assert any("F#m (Em)" in text and "A/C# (G/B)" in text and "\t" in text for text in paragraphs)
+    left_lyric = next(paragraph for paragraph in chart_doc.paragraphs if "Walk past the river" in paragraph.text)
+    right_lyric = next(paragraph for paragraph in chart_doc.paragraphs if "Come into the light" in paragraph.text)
+    assert left_lyric.text.strip() == "Walk past the river"
+    assert right_lyric.text.strip() == "Come into the light"
+    assert left_lyric.paragraph_format.tab_stops[0].position == right_lyric.paragraph_format.tab_stops[0].position
+    reading_order = [text.strip() for text in paragraphs]
+    assert reading_order.index("Voices across the river") < reading_order.index("Come into the light")
+    assert reading_order[-1] == footer
+    runs = [run for paragraph in chart_doc.paragraphs for run in paragraph.runs]
+    assert next(str(run.font.color.rgb) for run in runs if run.text == "F#m") == "5600AA"
+    assert next(str(run.font.color.rgb) for run in runs if run.text == " (Em)") == "006633"
+    assert next(str(run.font.color.rgb) for run in runs if run.text == "Guitar capo 2") == "006633"
 
     flats = client.post("/api/convert/chord-sheet", files=original_file,
                         data={"semitones": "2", "accidentals": "sharps", "capo_fret": "3",
@@ -192,8 +234,35 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
     assert {error["loc"][-1] for error in rejected.json()["detail"]} == {"chord_color", "lyric_size", "capo_fret"}
 
 
+def test_chord_sheet_docx_stacks_columns_with_staggered_rows():
+    from docx import Document
+    from reportlab.pdfgen import canvas
+
+    source = BytesIO()
+    chart = canvas.Canvas(source, pagesize=(500, 350))
+    chart.drawCentredString(250, 325, "The River Song")
+    chart.drawString(35, 285, "Em        G")
+    chart.drawString(35, 267, "Walk toward the river")
+    chart.drawString(35, 244, "Watch the light")
+    chart.drawString(290, 276, "D         C")
+    chart.drawString(290, 258, "Sing across the valley")
+    chart.drawString(290, 235, "Voices in the night")
+    chart.save()
+
+    response = client.post("/api/convert/chord-sheet",
+                           files={"file": ("chart.pdf", source.getvalue(), "application/pdf")},
+                           data={"semitones": "0"})
+    assert response.status_code == 200, response.text
+    doc = Document(BytesIO(client.get(response.json()["docx_url"]).content))
+    assert [paragraph.text.strip().replace("\t", " ") for paragraph in doc.paragraphs] == [
+        "The River Song", "Em G", "Walk toward the river", "Watch the light",
+        "D C", "Sing across the valley", "Voices in the night",
+    ]
+
+
 @pytest.mark.parametrize("shift,label", [("-1", "Transposed -1 semitone"), ("0", "")])
 def test_chord_sheet_transposition_label_on_multiple_pages(shift, label):
+    from docx import Document
     from reportlab.pdfgen import canvas
 
     source = BytesIO()
@@ -211,6 +280,9 @@ def test_chord_sheet_transposition_label_on_multiple_pages(shift, label):
     result = response.json()
     pdf = PdfReader(BytesIO(client.get(result["pdf_url"]).content))
     assert len(pdf.pages) == 2
+    doc = Document(BytesIO(client.get(result["docx_url"]).content))
+    assert sum(bool(paragraph.paragraph_format.page_break_before) for paragraph in doc.paragraphs) == 1
+    assert any("Lyrics continue here" in paragraph.text for paragraph in doc.paragraphs)
     for page, url in zip(pdf.pages, result["previews"]["transposed"]):
         texts = ElementTree.fromstring(client.get(url).content).findall("{*}text")
         if label:
@@ -262,6 +334,8 @@ def test_staff_capo_spelling_is_independent_of_the_score_preference():
 
 
 def test_staff_capo_color_applies_to_the_upper_chords_and_fret_indication():
+    from docx import Document
+
     response = post(SAMPLE.read_bytes(), capo_fret="2", chord_color="#842b64",
                     capo_chord_color="#006633", title_size="22")
     assert response.status_code == 200, response.text
@@ -284,6 +358,11 @@ def test_staff_capo_color_applies_to_the_upper_chords_and_fret_indication():
     pdf = PdfReader(BytesIO(client.get(body["pdf_url"]).content))
     assert "Guitar capo 2" in pdf.pages[0].extract_text()
     assert {(132, 43, 100), (0, 102, 51)} <= pdf_fill_colors(pdf.pages[0])
+    doc = Document(BytesIO(client.get(body["docx_url"]).content))
+    runs = [run for paragraph in doc.paragraphs for run in paragraph.runs]
+    assert any("Sim (Lam)" in paragraph.text for paragraph in doc.paragraphs)
+    for text, color in (("Sim", "842B64"), (" (Lam)", "006633"), ("Guitar capo 2", "006633")):
+        assert next(str(run.font.color.rgb) for run in runs if run.text == text) == color
 
 
 def test_export_settings_change_the_rendered_title_and_staff_position():

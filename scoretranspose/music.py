@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import re
-from typing import Iterable, Optional
+from functools import partial
+from typing import Callable, Iterable, Optional
 
 from .model import Chord, Pitch
 
@@ -80,6 +81,18 @@ def transpose_chord_chromatically(chord: Chord, semitones: int, flats: bool) -> 
     root, root_alter = shift(chord.root, chord.root_alter)
     bass, bass_alter = (None, 0) if chord.bass is None else shift(chord.bass, chord.bass_alter)
     return Chord(root, root_alter, chord.quality, bass, bass_alter)
+
+
+def staff_capo_transposer(key_fifths: int, fret: int, prefer: int,
+                          capo_prefer: Optional[int]) -> Optional[Callable[[Chord], Chord]]:
+    if not fret:
+        return None
+    # Use the equivalent shift within half an octave when spelling chord shapes.
+    shift = (6 - fret) % 12 - 6
+    if capo_prefer:
+        return partial(transpose_chord_chromatically, semitones=shift, flats=capo_prefer < 0)
+    dfifths = choose_dfifths((key_fifths,), shift, prefer if capo_prefer is None else 0)
+    return partial(transpose_chord, semitones=shift, dfifths=dfifths)
 
 
 def parse_chord(text: str) -> Optional[Chord]:

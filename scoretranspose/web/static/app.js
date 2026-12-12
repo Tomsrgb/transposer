@@ -166,6 +166,8 @@ function showResult(r, chart) {
   $("dl-pdf").href = `${r.pdf_url}?download=true`;
   $("dl-xml").hidden = !r.musicxml_url;
   $("dl-xml").href = r.musicxml_url || "#";
+  $("dl-docx").hidden = !r.docx_url;
+  $("dl-docx").href = r.docx_url || "#";
   previews = r.previews;
   $("right-title").textContent = `Transposed (${describeShift(s.semitones).toLowerCase()})`;
   const leftView = $("left-view");

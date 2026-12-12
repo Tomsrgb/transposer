@@ -111,7 +111,8 @@ def _uploaded_pdf(file: UploadFile, semitones: int, accidentals: str) -> io.Byte
 
 def _save_job(filename: Optional[str], semitones: int, summary: dict, pdf: bytes,
               transposed: Sequence[str], source: Sequence[bytes], *,
-              original: Sequence[str] = (), musicxml: Optional[str] = None) -> dict:
+              original: Sequence[str] = (), musicxml: Optional[str] = None,
+              docx: Optional[bytes] = None) -> dict:
     _purge_old_jobs()
     job_id = uuid.uuid4().hex
     JOBS_DIR.mkdir(parents=True, exist_ok=True)
@@ -121,6 +122,8 @@ def _save_job(filename: Optional[str], semitones: int, summary: dict, pdf: bytes
         (folder / "score.pdf").write_bytes(pdf)
         if musicxml is not None:
             (folder / "score.musicxml").write_text(musicxml, encoding="utf-8")
+        if docx is not None:
+            (folder / "score.docx").write_bytes(docx)
         for kind, pages in (("transposed", transposed), ("original", original), ("source", source)):
             previews[kind] = []
             extension, _ = PREVIEW_KINDS[kind]
@@ -137,6 +140,7 @@ def _save_job(filename: Optional[str], semitones: int, summary: dict, pdf: bytes
         "pdf_url": f"/api/jobs/{job_id}/pdf",
         "previews": previews,
         "musicxml_url": f"/api/jobs/{job_id}/musicxml" if musicxml is not None else None,
+        "docx_url": f"/api/jobs/{job_id}/docx" if docx is not None else None,
     }
 
 
@@ -156,7 +160,7 @@ def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
         raise HTTPException(500, "The conversion failed unexpectedly. Please try another PDF.")
     return _save_job(file.filename, semitones, asdict(result.summary), result.pdf, result.preview_svgs,
                      result.source_pngs, original=result.original_svgs,
-                     musicxml=result.musicxml)
+                     musicxml=result.musicxml, docx=result.docx)
 
 
 @app.post("/api/convert/chord-sheet")
@@ -175,7 +179,8 @@ def convert_chord_sheet_endpoint(file: UploadFile = File(...), semitones: int = 
         log.exception("chord sheet conversion failed")
         raise HTTPException(500, "The chord sheet could not be converted. Please try another PDF.")
     summary = {"chords": result.chord_count, "semitones": semitones, "warnings": []}
-    return _save_job(file.filename, semitones, summary, result.pdf, result.preview_svgs, result.source_pngs)
+    return _save_job(file.filename, semitones, summary, result.pdf, result.preview_svgs,
+                     result.source_pngs, docx=result.docx)
 
 
 @app.get("/api/jobs/{job_id}/pdf")
@@ -188,13 +193,23 @@ def get_pdf(job_id: str, download: bool = False):
 
 @app.get("/api/jobs/{job_id}/musicxml")
 def get_musicxml(job_id: str):
+    return _download_job_file(job_id, "musicxml", "application/vnd.recordare.musicxml+xml", "MusicXML")
+
+
+@app.get("/api/jobs/{job_id}/docx")
+def get_docx(job_id: str):
+    return _download_job_file(
+        job_id, "docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "Word export",
+    )
+
+
+def _download_job_file(job_id: str, extension: str, media_type: str, label: str) -> FileResponse:
     folder = _job_dir(job_id)
-    path = folder / "score.musicxml"
+    path = folder / f"score.{extension}"
     if not path.is_file():
-        raise HTTPException(404, "MusicXML is unavailable for this export.")
+        raise HTTPException(404, f"{label} is unavailable for this export.")
     name = json.loads((folder / "meta.json").read_text())["name"]
-    return FileResponse(path, media_type="application/vnd.recordare.musicxml+xml",
-                        filename=f"{name}.musicxml")
+    return FileResponse(path, media_type=media_type, filename=f"{name}.{extension}")
 
 
 @app.get("/api/jobs/{job_id}/preview/{kind}/{page}")

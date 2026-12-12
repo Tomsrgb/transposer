@@ -13,6 +13,7 @@ from .musicxml import score_to_musicxml
 from .pdf_import import PdfSource, import_score
 from .preview import rasterize_pages
 from .render import engrave, svg_pages_to_pdf
+from .staff_docx import render_staff_docx
 from .transpose import PREFER_AUTO, PREFER_FLATS, PREFER_SHARPS, transpose_score
 
 MIN_SEMITONES, MAX_SEMITONES = -11, 11
@@ -35,6 +36,7 @@ class ConversionResult:
     original_svgs: List[str]                # the original score as read, re-engraved without transposition
     source_pngs: List[bytes]
     summary: Summary
+    docx: Optional[bytes] = None
 
     @property
     def source_png(self) -> Optional[bytes]:
@@ -110,4 +112,5 @@ def convert(source: PdfSource, semitones: int, prefer: int = PREFER_AUTO,
         source_pngs=rasterize_pages(source, range(original.source_pages)),
         summary=Summary(bars=len(result.measures), notes=len(result.notes), semitones=semitones,
                         key_changes=key_changes(original, result), warnings=preference_warnings(result, prefer) + bar_warnings(original)),
+        docx=render_staff_docx(result, layout, capo_fret=capo_fret, prefer=prefer, capo_prefer=capo_prefer),
     )
