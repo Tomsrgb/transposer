@@ -21,6 +21,8 @@ def staff_pdf(tmp_path):
     drawing = BytesIO()
     page = canvas.Canvas(drawing, pagesize=(400, 400))
     page.drawString(60, 370, "Test score")
+    page.drawString(60, 332, "Test lyricist")
+    page.drawRightString(380, 332, "Test composer")
     for y in range(284, 301, 4):
         page.line(60, y, 340, y)
     page.line(340, 284, 340, 300)

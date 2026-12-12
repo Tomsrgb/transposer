@@ -23,6 +23,7 @@ class LayoutOptions:
     system_spacing: int = DEFAULT_SYSTEM_SPACING  # minimum gap in staff spaces
     chord_color: Optional[str] = None
     capo_chord_color: Optional[str] = None
+    extra_top_margin: int = 0  # millimeters added to the PDF's top margin
 
     def for_original_preview(self) -> LayoutOptions:
         """Retain shared engraving settings for the rebuilt original."""

@@ -11,6 +11,8 @@ from xml.dom.minidom import parseString
 from .layout import DEFAULT_LAYOUT, LayoutOptions
 
 A4_PT = (595, 842)
+_PAGE_MARGIN_TOP = 100  # Verovio page options use tenths of a millimeter at A4.
+_SVG_UNITS_PER_LAYOUT_UNIT = 10
 _LOCK = threading.Lock()   # Verovio keeps global state: engrave one score at a time
 
 
@@ -45,32 +47,47 @@ def _set_title_size(mei: str, points: int) -> Optional[str]:
     return None
 
 
-def _engraving_options(layout: LayoutOptions) -> dict:
+def _keep_credits_in_place(svg: str, extra_top_margin: int) -> str:
+    # Undo the page translation for the side-aligned lyricist and composer text.
+    offset = -extra_top_margin * _SVG_UNITS_PER_LAYOUT_UNIT
+    with parseString(svg) as document:
+        for header in document.getElementsByTagName("g"):
+            if header.getAttribute("class") != "pgHead":
+                continue
+            for text in header.getElementsByTagName("text"):
+                spans = text.getElementsByTagName("tspan")
+                if spans and spans[0].getAttribute("text-anchor") in ("start", "end"):
+                    transform = text.getAttribute("transform")
+                    text.setAttribute("transform", f"translate(0, {offset}) {transform}".rstrip())
+        return document.toxml()
+
+
+def _engraving_options(layout: LayoutOptions, *, repaginate: bool) -> dict:
     custom_spacing = (
         layout.extra_title_gap != DEFAULT_LAYOUT.extra_title_gap
+        or layout.extra_top_margin != DEFAULT_LAYOUT.extra_top_margin
         or layout.system_spacing != DEFAULT_LAYOUT.system_spacing
     )
     # Keep the original system breaks and let Verovio paginate customized layouts.
-    breaks = "line" if custom_spacing or layout.title_size is not None else "encoded"
+    breaks = "line" if repaginate or custom_spacing or layout.title_size is not None else "encoded"
     return {
         "pageWidth": 2100, "pageHeight": 2970, "scale": layout.scale, "breaks": breaks,
         "header": "auto", "footer": "none", "lyricSize": 4.2,
         "bottomMarginHeader": 2 + 2 * layout.extra_title_gap,
         "spacingSystem": 2 * layout.system_spacing,
-        "pageMarginLeft": 120, "pageMarginRight": 120, "pageMarginTop": 100, "pageMarginBottom": 100,
+        "pageMarginLeft": 120, "pageMarginRight": 120, "pageMarginBottom": 100,
+        "pageMarginTop": _PAGE_MARGIN_TOP + 10 * layout.extra_top_margin,
     }
 
 
 def engrave(musicxml: str, layout: LayoutOptions = DEFAULT_LAYOUT, *,
             multi_staff: bool = False, repaginate: bool = False) -> List[str]:
     """MusicXML -> one SVG string per page."""
+    options = _engraving_options(layout, repaginate=repaginate)
+    if multi_staff:
+        options["spacingStaff"] = 8
     with _LOCK:
         toolkit = _new_toolkit()
-        options = _engraving_options(layout)
-        if repaginate:
-            options["breaks"] = "line"
-        if multi_staff:
-            options["spacingStaff"] = 8
         toolkit.setOptions(options)
         if not toolkit.loadData(musicxml):
             raise RuntimeError("The score could not be engraved.")
@@ -78,7 +95,11 @@ def engrave(musicxml: str, layout: LayoutOptions = DEFAULT_LAYOUT, *,
             mei = _set_title_size(toolkit.getMEI(), layout.title_size)
             if mei is not None and not toolkit.loadData(mei):
                 raise RuntimeError("The score could not be engraved with the chosen title size.")
-        return [toolkit.renderToSVG(p) for p in range(1, toolkit.getPageCount() + 1)]
+        pages = [toolkit.renderToSVG(p) for p in range(1, toolkit.getPageCount() + 1)]
+    extra_top_margin = options["pageMarginTop"] - _PAGE_MARGIN_TOP
+    if extra_top_margin:
+        return [_keep_credits_in_place(page, extra_top_margin) for page in pages]
+    return pages
 
 
 def svg_pages_to_pdf(svg_pages: List[str], page_size: Optional[tuple] = A4_PT) -> bytes:

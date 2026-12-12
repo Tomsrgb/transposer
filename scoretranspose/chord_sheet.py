@@ -9,6 +9,7 @@ from typing import Dict, Iterator, List, Match, Optional, Set, Tuple
 import pdfplumber
 from pdfplumber.utils import cluster_objects
 
+from ._cairo import cairo
 from .chord_sheet_render import SVG_FONT, ChordSheetPage, PlacedText, TextRun, render_docx, render_svg
 from .layout import ChordSheetLayout, default_subtitle
 from .music import LETTERS, LETTER_PC, chromatic_note_name, validate_capo_fret
@@ -194,8 +195,6 @@ def _baselines(words: Dict[_Word, _RenderedWord]) -> Dict[_Word, float]:
 
 def _layout_page(width: float, height: float, words: Dict[_Word, _RenderedWord], *,
                  subtitle: str, capo_fret: int, capo_color: Optional[str]) -> ChordSheetPage:
-    import cairocffi as cairo
-
     context = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1))
     baselines = _baselines(words)
     bottom_margin = max(0, height - max(word.bottom for word in words))

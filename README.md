@@ -144,7 +144,7 @@ the score preference.
 
 | Endpoint | Description |
 |---|---|
-| `POST /api/convert` | multipart: `file` (PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`), optional `title_size` (8–36 pt), optional `extra_title_gap` (0–11 staff spaces), optional `system_spacing` (0–24 staff spaces, default 2), optional `chord_color` (`#RRGGBB`). Both spacing settings apply to the PDF and preview. Returns JSON with summary, preview and download URLs. |
+| `POST /api/convert` | multipart: `file` (PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`), optional `title_size` (8–36 pt), optional `extra_top_margin` (0–30 mm added to each page's top margin, default 0, with lyricist and composer credits staying in place), optional `extra_title_gap` (0–11 staff spaces), optional `system_spacing` (0–24 staff spaces, default 2), optional `chord_color` (`#RRGGBB`). Spacing settings apply to the PDF and transposed preview. Returns JSON with summary, preview and download URLs. |
 | `POST /api/convert/chord-sheet` | multipart: `file` (text PDF), `semitones` (-11..11), `accidentals` (`auto`/`sharps`/`flats`), optional `chord_color` and `lyric_color` (`#RRGGBB`), optional `chord_size` and `lyric_size` (8–24 pt) → JSON with chord count, preview, PDF and DOCX download URLs |
 | `GET /api/jobs/{id}/pdf` | the PDF (`?download=true` to force a download) |
 | `GET /api/jobs/{id}/musicxml` | the MusicXML |

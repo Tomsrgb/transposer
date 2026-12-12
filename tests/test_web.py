@@ -43,6 +43,38 @@ def test_staff_conversion_with_generated_pdf(staff_pdf):
     assert b"<svg" in client.get(result["previews"]["transposed"][0]).content
 
 
+def test_extra_top_margin_moves_the_exported_title_without_moving_the_credits(staff_pdf):
+    content = staff_pdf.read_bytes()
+    baseline = post(content)
+    expanded = post(content, extra_top_margin="15")
+    assert baseline.status_code == expanded.status_code == 200
+
+    def preview_margin(result, kind):
+        svg = ElementTree.fromstring(client.get(result["previews"][kind][0]).content)
+        margin = svg.find('.//{*}g[@class="page-margin"]')
+        return margin.attrib["transform"]
+
+    def pdf_header_positions(result):
+        pdf = PdfReader(BytesIO(client.get(result["pdf_url"]).content))
+        positions = {}
+
+        def record_header(text, transform, matrix, *_):
+            for label in ("Test score", "Test lyricist", "Test composer"):
+                if label in text:
+                    positions[label] = matrix[4] * transform[1] + matrix[5] * transform[3] + transform[5]
+
+        pdf.pages[0].extract_text(visitor_text=record_header)
+        return positions
+
+    default, custom = baseline.json(), expanded.json()
+    assert preview_margin(custom, "transposed") != preview_margin(default, "transposed")
+    assert preview_margin(custom, "original") == preview_margin(default, "original")
+    default_positions, custom_positions = pdf_header_positions(default), pdf_header_positions(custom)
+    assert default_positions["Test score"] - custom_positions["Test score"] == pytest.approx(15 * 72 / 25.4, abs=0.1)
+    for credit in ("Test lyricist", "Test composer"):
+        assert custom_positions[credit] == pytest.approx(default_positions[credit], abs=0.1)
+
+
 def test_export_fields_match_the_api_constraints():
     class ExportInputs(HTMLParser):
         def __init__(self):
@@ -453,6 +485,7 @@ def test_system_spacing_increases_the_gap_and_paginates_the_export(sample_pdf):
 @pytest.mark.parametrize("kwargs,status", [
     ({"semitones": "12"}, 422), ({"semitones": "-12"}, 422), ({"accidentals": "weird"}, 422),
     ({"title_size": "37"}, 422), ({"extra_title_gap": "-1"}, 422),
+    ({"extra_top_margin": "-1"}, 422), ({"extra_top_margin": "31"}, 422),
     ({"system_spacing": "-1"}, 422), ({"system_spacing": "25"}, 422),
     ({"capo_fret": "-1"}, 422), ({"capo_fret": "2.5"}, 422),
     ({"capo_accidentals": "invalid"}, 422),

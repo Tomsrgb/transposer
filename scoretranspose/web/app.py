@@ -76,13 +76,20 @@ _HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
 
 def _export_layout(
     title_size: Optional[int] = Form(DEFAULT_LAYOUT.title_size, ge=8, le=36),
+    extra_top_margin: int = Form(DEFAULT_LAYOUT.extra_top_margin, ge=0, le=30),
     extra_title_gap: int = Form(DEFAULT_LAYOUT.extra_title_gap, ge=0, le=11),
     system_spacing: int = Form(DEFAULT_LAYOUT.system_spacing, ge=0, le=24),
     chord_color: Optional[str] = Form(DEFAULT_LAYOUT.chord_color, pattern=_HEX_COLOR),
     capo_chord_color: Optional[str] = Form(DEFAULT_LAYOUT.capo_chord_color, pattern=_HEX_COLOR),
 ) -> LayoutOptions:
-    return LayoutOptions(title_size=title_size, extra_title_gap=extra_title_gap,
-                         system_spacing=system_spacing, chord_color=chord_color, capo_chord_color=capo_chord_color)
+    return LayoutOptions(
+        title_size=title_size,
+        extra_top_margin=extra_top_margin,
+        extra_title_gap=extra_title_gap,
+        system_spacing=system_spacing,
+        chord_color=chord_color,
+        capo_chord_color=capo_chord_color,
+    )
 
 
 def _chord_sheet_layout(

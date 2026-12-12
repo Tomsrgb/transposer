@@ -77,6 +77,14 @@
         <fieldset class="settings-box export-group">
           <legend>Spacing</legend>
           <div class="row">
+            <label for="extra-top-margin">Extra space above the title</label>
+            <div class="export-field">
+              <input id="extra-top-margin" name="extra_top_margin" type="number" min="0" max="30" step="1" value="0"
+                     aria-describedby="extra-top-margin-range" required>
+              <span id="extra-top-margin-range" class="hint" data-unit="mm"></span>
+            </div>
+          </div>
+          <div class="row">
             <label for="extra-title-gap">Extra space above the first staff</label>
             <div class="export-field">
               <input id="extra-title-gap" name="extra_title_gap" type="number" min="0" max="11" step="1" value="0"
