@@ -27,7 +27,7 @@ def pdf_fill_colors(page):
 def test_index_and_static_files():
     page = client.get("/")
     assert "Score Transposer" in page.text
-    assert 'id="dl-docx" class="button" href="#" hidden>Download Doc</a>' in page.text
+    assert 'id="dl-docx" class="button" href="#" hidden>Download Doc <span class="beta-badge">BETA</span></a>' in page.text
     assert page.headers["cache-control"] == "no-cache"
     assert client.get("/static/app.js").status_code == 200
 
