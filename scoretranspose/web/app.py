@@ -16,13 +16,14 @@ import uuid
 import webbrowser
 from dataclasses import asdict
 from pathlib import Path
-from typing import Literal, Optional, Sequence
+from typing import Literal, Optional, Sequence, Union
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..chord_sheet import convert_chord_sheet
+from ..diagnostics import Diagnostic
 from ..layout import DEFAULT_LAYOUT, ChordSheetLayout, LayoutOptions
 from ..music import MAX_CAPO_FRET
 from ..pdf_import import ScoreImportError
@@ -74,6 +75,29 @@ def _download_name(original: Optional[str], semitones: int) -> str:
 _HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
 
 
+class _ConversionError(HTTPException):
+    def __init__(self, status_code: int, code: str, message: str, **values: Union[str, int, None]):
+        super().__init__(status_code, message)
+        self.diagnostic = Diagnostic(code, message, values)
+
+
+def _error_response(status_code: int, detail: str, diagnostic: Optional[Diagnostic]) -> JSONResponse:
+    body = {"detail": detail}
+    if diagnostic is not None:
+        body["diagnostic"] = asdict(diagnostic)
+    return JSONResponse(status_code=status_code, content=body)
+
+
+@app.exception_handler(_ConversionError)
+async def _handle_conversion_error(_, exc: _ConversionError):
+    return _error_response(exc.status_code, exc.detail, exc.diagnostic)
+
+
+@app.exception_handler(ScoreImportError)
+async def _handle_import_error(_, exc: ScoreImportError):
+    return _error_response(422, str(exc), exc.diagnostic)
+
+
 def _export_layout(
     title_size: Optional[int] = Form(DEFAULT_LAYOUT.title_size, ge=8, le=36),
     extra_top_margin: int = Form(DEFAULT_LAYOUT.extra_top_margin, ge=0, le=30),
@@ -105,14 +129,17 @@ def _chord_sheet_layout(
 
 def _uploaded_pdf(file: UploadFile, semitones: int, accidentals: str) -> io.BytesIO:
     if not MIN_SEMITONES <= semitones <= MAX_SEMITONES:
-        raise HTTPException(422, f"The transposition must be between {MIN_SEMITONES} and {MAX_SEMITONES} semitones.")
+        raise _ConversionError(
+            422, "shift_range", f"The transposition must be between {MIN_SEMITONES} and {MAX_SEMITONES} semitones.",
+            min=MIN_SEMITONES, max=MAX_SEMITONES,
+        )
     if accidentals not in PREFER:
-        raise HTTPException(422, "accidentals must be auto, sharps or flats.")
+        raise _ConversionError(422, "invalid_accidentals", "accidentals must be auto, sharps or flats.")
     data = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "This file is too large (20 MB maximum).")
+        raise _ConversionError(413, "upload_too_large", "This file is too large (20 MB maximum).")
     if not data.startswith(b"%PDF"):
-        raise HTTPException(422, "Please choose a PDF file.")
+        raise _ConversionError(422, "invalid_pdf", "Please choose a PDF file.")
     return io.BytesIO(data)
 
 
@@ -160,12 +187,14 @@ def convert_endpoint(file: UploadFile = File(...), semitones: int = Form(...),
     try:
         result = convert(source, semitones, PREFER[accidentals], layout=layout, capo_fret=capo_fret,
                          capo_prefer=PREFER.get(capo_accidentals))
-    except ScoreImportError as exc:
-        raise HTTPException(422, str(exc))
+    except ScoreImportError:
+        raise
     except Exception:
         log.exception("conversion failed")
-        raise HTTPException(500, "The conversion failed unexpectedly. Please try another PDF.")
-    return _save_job(file.filename, semitones, asdict(result.summary), result.pdf, result.preview_svgs,
+        raise _ConversionError(500, "score_conversion_failed", "The conversion failed unexpectedly. Please try another PDF.")
+    summary = asdict(result.summary)
+    summary["warning_details"] = [asdict(warning) for warning in result.warning_details]
+    return _save_job(file.filename, semitones, summary, result.pdf, result.preview_svgs,
                      result.source_pngs, original=result.original_svgs,
                      musicxml=result.musicxml, docx=result.docx)
 
@@ -180,11 +209,11 @@ def convert_chord_sheet_endpoint(file: UploadFile = File(...), semitones: int = 
     try:
         result = convert_chord_sheet(source, semitones, accidentals, layout=layout, capo_fret=capo_fret,
                                      capo_prefer=capo_accidentals)
-    except ScoreImportError as exc:
-        raise HTTPException(422, str(exc))
+    except ScoreImportError:
+        raise
     except Exception:
         log.exception("chord sheet conversion failed")
-        raise HTTPException(500, "The chord sheet could not be converted. Please try another PDF.")
+        raise _ConversionError(500, "sheet_conversion_failed", "The chord sheet could not be converted. Please try another PDF.")
     summary = {"chords": result.chord_count, "semitones": semitones, "warnings": []}
     return _save_job(file.filename, semitones, summary, result.pdf, result.preview_svgs,
                      result.source_pngs, docx=result.docx)

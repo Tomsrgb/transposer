@@ -264,7 +264,7 @@ def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
     try:
         document = pdfplumber.open(source)
     except Exception as exc:
-        raise ScoreImportError("This file could not be read as a PDF.") from exc
+        raise ScoreImportError("This file could not be read as a PDF.", code="unreadable_pdf") from exc
 
     pages = []
     indices = []
@@ -304,7 +304,8 @@ def convert_chord_sheet(source: PdfSource, semitones: int, prefer: str = "auto",
             indices.append(index)
     if not count:
         raise ScoreImportError(
-            "No chord rows found. Choose a text PDF with chords on separate lines above the lyrics."
+            "No chord rows found. Choose a text PDF with chords on separate lines above the lyrics.",
+            code="no_chord_rows",
         )
     previews = [render_svg(page) for page in pages]
     return ChordSheetExport(

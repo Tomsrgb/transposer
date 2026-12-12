@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 const fileInput = $("file"), drop = $("drop"), createBtn = $("create");
 const inputMethod = $("input-method"), exportSettings = $("export-settings");
 const chordSheetSettings = $("chord-sheet-settings");
+const languagePicker = $("language");
 let chosenFile = null;
 let converting = false;
 
@@ -10,9 +11,13 @@ let converting = false;
 function setFile(file) {
   chosenFile = file;
   $("result").hidden = true;
-  $("drop-text").textContent = file ? file.name : "Drop a PDF here, or click to choose one";
+  if (!converting) setStatus();
+  refreshFileLabel();
   drop.classList.toggle("has-file", !!file);
   createBtn.disabled = converting || !file;
+}
+function refreshFileLabel() {
+  $("drop-text").textContent = chosenFile ? chosenFile.name : t("Drop a PDF here, or click to choose one");
 }
 fileInput.addEventListener("change", () => setFile(fileInput.files[0] || null));
 drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
@@ -38,35 +43,46 @@ function setupStepper(input, describe) {
   input.addEventListener("input", updateLabel);
   input.addEventListener("change", () => setValue(readValue()));
   updateLabel();
+  return updateLabel;
 }
 function describeShift(n) {
-  if (n === 0) return "No change";
-  const dir = n > 0 ? "up" : "down", a = Math.abs(n);
-  const tones = a % 2 === 0 ? `${a / 2} tone${a === 2 ? "" : "s"}` : `${a} semitone${a === 1 ? "" : "s"}`;
-  return `${tones} ${dir}`;
+  if (n === 0) return t("No change");
+  const semitones = Math.abs(n);
+  const interval = semitones % 2 === 0
+    ? counted(semitones / 2, "{count} tone", "{count} tones")
+    : counted(semitones, "{count} semitone", "{count} semitones");
+  return t(n > 0 ? "{interval} up" : "{interval} down", { interval });
 }
-setupStepper($("semitones"), describeShift);
-setupStepper($("capo-fret"), (fret) => fret === 0 ? "No capo" : `Fret ${fret}`);
+const refreshShift = setupStepper($("semitones"), describeShift);
+const refreshCapo = setupStepper($("capo-fret"), (fret) => fret === 0 ? t("No capo") : t("Fret {fret}", { fret }));
 
 // ---- 3. create -------------------------------------------------------------------------
 function describeKey(fifths) {
-  if (fifths === 0) return "no sharps or flats";
-  const n = Math.abs(fifths);
-  return `${n} ${fifths > 0 ? "sharp" : "flat"}${n === 1 ? "" : "s"}`;
+  if (fifths === 0) return t("no sharps or flats");
+  return fifths > 0
+    ? counted(fifths, "{count} sharp", "{count} sharps")
+    : counted(-fifths, "{count} flat", "{count} flats");
 }
 // key_changes = [[before, after], ...] in score order (more than one entry = the score modulates)
 const describeKeyChanges = (pairs) =>
-  pairs.map(([a, b]) => `${describeKey(a)} → ${describeKey(b)}`).join(", then ");
+  pairs.map(([a, b]) => `${describeKey(a)} → ${describeKey(b)}`).join(t(", then "));
 
-function setStatus(html, isError = false) {
-  $("status").innerHTML = html;
-  $("status").classList.toggle("error", isError);
+let currentStatus = null;
+function setStatus(kind, describe) {
+  currentStatus = kind ? { kind, describe } : null;
+  refreshStatus();
 }
-const escapeHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function refreshStatus() {
+  $("status-message").textContent = currentStatus?.describe() ?? "";
+  $("status").classList.toggle("error", currentStatus?.kind === "error");
+  $("status-spinner").hidden = currentStatus?.kind !== "busy";
+}
 
-for (const range of document.querySelectorAll(".export-settings [data-unit]")) {
-  const input = range.previousElementSibling;
-  range.textContent = `${input.min}–${input.max} ${range.dataset.unit}`;
+function refreshRanges() {
+  for (const range of document.querySelectorAll(".export-settings [data-unit]")) {
+    const input = range.previousElementSibling;
+    range.textContent = `${input.min}–${input.max} ${t(range.dataset.unit)}`;
+  }
 }
 const colorPalettes = document.querySelectorAll("[data-color-field]");
 for (const palette of colorPalettes) {
@@ -76,7 +92,7 @@ for (const palette of colorPalettes) {
     radio.name = palette.id;
     const swatch = radio.nextElementSibling;
     if (swatch.classList.contains("color-swatch")) swatch.style.backgroundColor = radio.value;
-    if (!radio.value && palette.dataset.defaultLabel) swatch.textContent = palette.dataset.defaultLabel;
+    if (!radio.value && palette.dataset.defaultMessage) swatch.textContent = palette.dataset.defaultMessage;
   }
   picker.before(options);
   const refreshColor = () => {
@@ -89,16 +105,19 @@ for (const palette of colorPalettes) {
 function refreshInputMethod() {
   const chart = inputMethod.value === "chord-sheet";
   $("result").hidden = true;
-  setStatus("");
+  setStatus();
   exportSettings.hidden = chart;
   exportSettings.disabled = chart;
   chordSheetSettings.hidden = !chart;
   chordSheetSettings.disabled = !chart;
-  $("accidentals-label").textContent = chart ? "Chord spelling" : "Key signatures";
-  createBtn.textContent = chart ? "Create the transposed chord sheet" : "Create the transposed score";
+  refreshInputMethodLabels();
+}
+function refreshInputMethodLabels() {
+  const chart = inputMethod.value === "chord-sheet";
+  $("accidentals-label").textContent = t(chart ? "Chord spelling" : "Key signatures");
+  createBtn.textContent = t(chart ? "Create the transposed chord sheet" : "Create the transposed score");
 }
 inputMethod.addEventListener("change", refreshInputMethod);
-refreshInputMethod();
 
 $("conversion-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -122,61 +141,114 @@ $("conversion-form").addEventListener("submit", async (event) => {
   createBtn.disabled = true;
   inputMethod.disabled = true;
   $("result").hidden = true;
-  setStatus('<span class="spinner"></span>Transposing the PDF… this takes a few seconds.');
+  setStatus("busy", () => t("Transposing the PDF… this takes a few seconds."));
   try {
     const response = await fetch(endpoint, { method: "POST", body: form });
     const body = await response.json().catch(() => ({}));
+    if (file !== chosenFile) return;
     if (!response.ok) {
-      const detail = Array.isArray(body.detail) ? body.detail.map((error) => error.msg).join(". ") : body.detail;
-      throw new Error(detail || `Error ${response.status}`);
+      setStatus("error", () => describeError(body, response.status));
+    } else {
+      showResult(body);
+      setStatus();
     }
-    if (file === chosenFile) showResult(body, chart);
-    setStatus("");
-  } catch (err) {
-    const message = file === chosenFile ? escapeHtml(err.message || "Something went wrong.") : "";
-    setStatus(message, Boolean(message));
+  } catch {
+    if (file === chosenFile) {
+      setStatus("error", () => t("Something went wrong."));
+    }
   } finally {
+    if (file !== chosenFile) setStatus();
     converting = false;
     inputMethod.disabled = false;
     createBtn.disabled = !chosenFile;
   }
 });
 
-let previews = null;
-function showPages(containerId, urls, label) {
-  $(containerId).replaceChildren(...urls.map((url, i) => {
+function describeError({ detail, diagnostic }, httpStatus) {
+  if (diagnostic) return translateDiagnostic(diagnostic);
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length) {
+    return language === "fr"
+      ? t("Please check the conversion settings and try again.")
+      : detail.map((error) => error.msg).join(". ");
+  }
+  return t("Error {status}", { status: httpStatus });
+}
+
+let result = null;
+function showPages(containerId, urls) {
+  $(containerId).replaceChildren(...urls.map((url) => {
     const img = document.createElement("img");
     img.src = url;
-    img.alt = `${label}, page ${i + 1}`;
     return img;
   }));
 }
-$("left-view").addEventListener("change", (e) => showPages("left-pages", previews[e.target.value], "Original score"));
+$("left-view").addEventListener("change", (e) => {
+  showPages("left-pages", result.previews[e.target.value]);
+  refreshPageLabels("left-pages", "Original score");
+});
 
-function showResult(r, chart) {
-  const s = r.summary;
-  const summary = chart
-    ? [`${s.chords} chord${s.chords === 1 ? "" : "s"} detected · ${describeShift(s.semitones)}`]
+function refreshPageLabels(containerId, label) {
+  Array.from($(containerId).children).forEach((img, i) => {
+    img.alt = `${t(label)}, page ${i + 1}`;
+  });
+}
+function showList(id, entries) {
+  $(id).replaceChildren(...entries.map((text) => {
+    const item = document.createElement("li");
+    item.textContent = text;
+    return item;
+  }));
+}
+function refreshResultText() {
+  const s = result.summary;
+  const shift = describeShift(s.semitones);
+  const summary = "chords" in s
+    ? [`${counted(s.chords, "{count} chord detected", "{count} chords detected")} · ${shift}`]
     : [
-      `${s.bars} bars, ${s.notes} notes, shifted ${describeShift(s.semitones).toLowerCase()}`,
-      `Key signature: ${describeKeyChanges(s.key_changes)}`,
+      `${counted(s.bars, "{count} bar", "{count} bars")}, ${counted(s.notes, "{count} note", "{count} notes")} · ${shift}`,
+      t("Key signature: {changes}", { changes: describeKeyChanges(s.key_changes) }),
     ];
-  $("summary").innerHTML = summary.map((t) => `<li>${escapeHtml(t)}</li>`).join("");
-  $("warnings").innerHTML = s.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("");
+  showList("summary", summary);
+  showList("warnings", s.warning_details ? s.warning_details.map(translateDiagnostic) : s.warnings);
+  $("right-title").textContent = t("Transposed ({shift})", { shift: shift.toLocaleLowerCase(language) });
+  refreshPageLabels("left-pages", "Original score");
+  refreshPageLabels("right-pages", "Transposed score");
+}
+
+function showResult(r) {
+  result = r;
   $("dl-pdf").href = `${r.pdf_url}?download=true`;
   $("dl-xml").hidden = !r.musicxml_url;
   $("dl-xml").href = r.musicxml_url || "#";
   $("dl-docx").hidden = !r.docx_url;
   $("dl-docx").href = r.docx_url || "#";
-  previews = r.previews;
-  $("right-title").textContent = `Transposed (${describeShift(s.semitones).toLowerCase()})`;
+  const previews = r.previews;
   const leftView = $("left-view");
   leftView.querySelector('option[value="source"]').disabled = previews.source.length === 0;
   leftView.querySelector('option[value="original"]').hidden = previews.original.length === 0;
   $("rebuilt-preview-hint").hidden = previews.original.length === 0;
   leftView.value = previews.source.length ? "source" : "original";
-  showPages("left-pages", previews[leftView.value], "Original score");
-  showPages("right-pages", previews.transposed, "Transposed score");
+  showPages("left-pages", previews[leftView.value]);
+  showPages("right-pages", previews.transposed);
+  refreshResultText();
   $("result").hidden = false;
   $("result").scrollIntoView({ behavior: "smooth", block: "start" });
 }
+
+const refreshStaticText = bindStaticTranslations();
+function applyLanguage(value) {
+  setLanguage(value);
+  languagePicker.value = language;
+  refreshStaticText();
+  refreshFileLabel();
+  refreshShift();
+  refreshCapo();
+  refreshRanges();
+  refreshInputMethodLabels();
+  refreshStatus();
+  if (result && !$("result").hidden) refreshResultText();
+}
+languagePicker.addEventListener("change", () => applyLanguage(languagePicker.value));
+refreshInputMethod();
+applyLanguage(readLanguage());

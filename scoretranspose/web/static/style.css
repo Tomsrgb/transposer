@@ -15,7 +15,10 @@ body { margin: 0; background: var(--bg); color: var(--text);
 main { max-width: 1240px; margin: 0 auto; padding: 24px 16px 64px; }
 .steps { max-width: 760px; margin: 0 auto; }
 header { max-width: 760px; margin: 0 auto; }
-header h1 { margin: 0 0 4px; font-size: 1.7rem; }
+header h1 { margin: 0; font-size: 1.7rem; }
+.site-header { display: flex; align-items: baseline; justify-content: space-between;
+               flex-wrap: wrap; gap: 8px 16px; margin-bottom: 4px; }
+.language-picker { display: flex; align-items: center; gap: 8px; }
 header p { margin: 0 0 20px; color: var(--muted); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
         padding: 18px 20px; margin-bottom: 14px; }

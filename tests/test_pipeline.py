@@ -76,6 +76,8 @@ def test_unhonourable_preference_is_reported(sample_pdf):
     with sample_pdf.open("rb") as f:
         result = convert(f, -3, prefer=-1)      # flats preferred, but the first section would need 8 flats
     assert any("Flat key signatures are not possible" in w for w in result.summary.warnings)
+    assert [warning.code for warning in result.warning_details] == ["too_many_flats"]
+    assert [warning.message for warning in result.warning_details] == result.summary.warnings
     with sample_pdf.open("rb") as f:
         assert convert(f, 1, prefer=-1).summary.warnings == []     # +1: flats work (4 and 5 flats)
 

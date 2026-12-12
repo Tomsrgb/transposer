@@ -7,11 +7,12 @@ This is the only module that knows about the PDF; its output is the plain `Score
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import BinaryIO, Dict, Iterator, List, Set, Tuple, Union
+from typing import BinaryIO, Dict, Iterator, List, Optional, Set, Tuple, Union
 
 import pdfplumber
 from pdfplumber.utils import extract_words
 
+from .diagnostics import Diagnostic
 from .model import Chord, ChordChange, Event, Lyric, Measure, Pitch, Score, StaffMark
 from .music import key_alter, parse_chord
 
@@ -34,7 +35,11 @@ _UNMAPPED_LIGATURES = {
 
 
 class ScoreImportError(ValueError):
-    """The PDF could not be read as a MuseScore vector score (message is user-facing)."""
+    """The PDF could not be imported (message is user-facing)."""
+
+    def __init__(self, message: str, *, code: Optional[str] = None, **values: Union[str, int, None]):
+        super().__init__(message)
+        self.diagnostic = Diagnostic(code, message, values) if code else None
 
 
 # ===========================================================================================
@@ -123,7 +128,9 @@ def _read_page(page) -> _Page:
     if not systems:
         raise ScoreImportError(
             f"No supported music staves found on page {page.page_number}. "
-            "Choose a vector PDF exported from MuseScore.")
+            "Choose a vector PDF exported from MuseScore.",
+            code="no_supported_staves", page=page.page_number,
+        )
     staves = [staff for system in systems for staff in system]
     for glyph in glyphs:
         staff = min(staves, key=lambda staff: staff.distance(glyph["y"]))
@@ -460,10 +467,10 @@ def import_score(source: PdfSource) -> Score:
     try:
         pdf = pdfplumber.open(source)
     except Exception as exc:
-        raise ScoreImportError("This file could not be read as a PDF.") from exc
+        raise ScoreImportError("This file could not be read as a PDF.", code="unreadable_pdf") from exc
     with pdf:
         if not pdf.pages:
-            raise ScoreImportError("The PDF has no pages.")
+            raise ScoreImportError("The PDF has no pages.", code="no_pages")
         score = Score(source_pages=len(pdf.pages))
         system_number = 0
         previous_staff_count = 0
@@ -507,7 +514,7 @@ def import_score(source: PdfSource) -> Score:
                         staff_marks=_read_staff_marks(pg, staves) if len(staves) > 1 and k == 0 else ()))
                 system_number += 1
     if not score.notes:
-        raise ScoreImportError("No notes were found in this PDF. Is it a MuseScore export?")
+        raise ScoreImportError("No notes were found in this PDF. Is it a MuseScore export?", code="no_notes")
     return score
 
 

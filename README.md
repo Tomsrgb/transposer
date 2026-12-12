@@ -42,6 +42,28 @@ The app and CLI automatically look for Cairo in `C:\msys64\ucrt64\bin`. If you i
 elsewhere, set `$env:CAIROCFFI_DLL_DIRECTORIES = 'D:\msys64\ucrt64\bin'` with your actual path
 before starting either command in each new PowerShell session. You can skip virtual environment activation.
 
+### Windows downloads
+
+For sharing with someone who uses x64 Windows, send **ScoreTransposerSetup.exe** or **ScoreTransposer.exe**.
+The installer adds a **Score Transposer** shortcut to the Start menu. The portable executable opens the same
+app directly. Both include Python and the required libraries. Keep the console window open while you use
+the app in your browser. Close the console or press **Ctrl+C** there to quit.
+
+To make the downloads on Windows, install 64-bit Python 3.12 and the MSYS2 Cairo package from the Windows
+instructions above, plus [Inno Setup](https://jrsoftware.org/inno-setup/downloads) 6.3 or newer. From the repository
+folder in PowerShell, run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\packaging\windows\build.ps1
+```
+
+The build writes both executables to `dist/`. Use `-PortableOnly` to build just the portable app without Inno Setup.
+If you installed MSYS2 somewhere else, pass `-CairoDirectory 'D:\msys64\ucrt64\bin'` with your actual path.
+
+You can also run **Build Windows downloads** from your repository’s **Actions** tab on GitHub.
+After the workflow installs and tests the app, download the **ScoreTransposer-Windows-x64** artifact from the run.
+The build produces unsigned executables.
+
 ### Using the app
 
 Open <http://127.0.0.1:8000> if the browser did not open automatically. Press **Ctrl+C** in the terminal to stop the server.
@@ -152,6 +174,8 @@ the score preference.
 | `GET /api/jobs/{id}/preview/{kind}/{n}` | comparison pages: `kind` = `source` (PNG of your PDF), `original` (SVG, re-engraved without transposition) or `transposed` (SVG) |
 
 Results (including your uploaded score's picture) are kept in the system temp folder for one hour, then deleted.
+
+Staff conversions include `summary.warning_details` alongside `summary.warnings`. Conversion errors can include a `diagnostic` alongside `detail`. Each diagnostic provides a `code`, an English `message`, and `values` for use in a localized message.
 
 ## Limitations
 

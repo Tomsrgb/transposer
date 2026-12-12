@@ -25,9 +25,13 @@ def pdf_fill_colors(page):
 def test_index_and_static_files():
     page = client.get("/")
     assert "Score Transposer" in page.text
-    assert 'id="dl-docx" class="button" href="#" hidden>Download Doc <span class="beta-badge">BETA</span></a>' in page.text
+    assert 'id="dl-docx" class="button" href="#" hidden' in page.text
+    assert '<span class="beta-badge" data-i18n>BETA</span>' in page.text
+    assert '<select id="language">' in page.text
+    assert '<option value="fr" lang="fr">Français</option>' in page.text
     assert page.headers["cache-control"] == "no-cache"
     assert client.get("/static/app.js").status_code == 200
+    assert client.get("/static/i18n.js").status_code == 200
 
 
 def test_staff_conversion_with_generated_pdf(staff_pdf):
@@ -199,7 +203,12 @@ def test_chord_sheet_export_keeps_lyrics_and_has_its_own_downloads():
     for expected in ("Transposed +2 semitones", "F#m", "D2", "A/C#", "Bm", "Walk past the river", "Come into the light",
                      "A song stays in this column"):
         assert expected in text
-    assert post(source.getvalue()).status_code == 422
+    rejected_staff = post(source.getvalue())
+    assert rejected_staff.status_code == 422
+    rejection = rejected_staff.json()
+    assert rejection["detail"].startswith("No supported music staves found on page 1.")
+    assert rejection["diagnostic"]["code"] == "no_supported_staves"
+    assert rejection["diagnostic"]["values"] == {"page": 1}
 
     styled = client.post(
         "/api/convert/chord-sheet", files=original_file,
@@ -496,9 +505,13 @@ def test_validation(staff_pdf, kwargs, status):
 
 
 def test_rejects_non_pdf_and_non_score():
-    assert post(b"hello").status_code == 422
+    invalid = post(b"hello")
+    assert invalid.status_code == 422
+    assert invalid.json()["detail"] == "Please choose a PDF file."
+    assert invalid.json()["diagnostic"]["code"] == "invalid_pdf"
     r = post(b"%PDF-1.4 broken")
     assert r.status_code == 422 and r.json()["detail"]
+    assert r.json()["diagnostic"]["code"] == "unreadable_pdf"
 
 
 def test_unknown_job_is_404_and_path_traversal_is_blocked():
