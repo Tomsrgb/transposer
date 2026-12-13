@@ -1,0 +1,34 @@
+{
+  "name": "score-transposer-web",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "type": "module",
+  "scripts": {
+    "prepare:assets": "node scripts/prepare-assets.mjs",
+    "dev": "npm run prepare:assets && vite",
+    "build": "npm run prepare:assets && vite build && node scripts/offline.mjs",
+    "preview": "vite preview",
+    "test": "npm run prepare:assets && node tests/core.test.mjs",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "jspdf": "4.2.1",
+    "pdfjs-dist": "6.5.438",
+    "pyodide": "314.0.8",
+    "svg2pdf.js": "2.9.0",
+    "verovio": "6.4.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "vite": "6.4.6",
+    "fflate": "0.8.4"
+  },
+  "overrides": {
+    "svg2pdf.js": {
+      "jspdf": "$jspdf"
+    }
+  }
+}

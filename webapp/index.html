@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; worker-src 'self'; connect-src 'self'; form-action 'none'; object-src 'none'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <title data-i18n>Score Transposer</title>
+  <link rel="stylesheet" href="/ui/style.css">
+  <link rel="apple-touch-icon" href="./icons/180.png">
+  <link rel="icon" href="./icons/192.png" type="image/png">
+</head>
+<body>
+  <main>
+    <header>
+      <div class="site-header">
+        <h1 data-i18n>Score Transposer</h1>
+        <div class="language-picker">
+          <label for="language" data-i18n>Language</label>
+          <select id="language">
+            <option value="en" lang="en">English</option>
+            <option value="fr" lang="fr">Français</option>
+          </select>
+        </div>
+      </div>
+      <p data-i18n>Transpose a MuseScore PDF or a chord sheet with lyrics.</p>
+      <p class="privacy" data-i18n>Files are processed on this device and never uploaded.</p>
+      <div class="offline-controls"><button id="offline" type="button" hidden data-i18n>Enable offline use</button><span id="offline-status" class="hint" role="status"></span></div>
+    </header>
+
+    <form id="conversion-form" class="steps">
+    <section class="card">
+      <h2><span class="step">1</span> <span data-i18n>Score</span></h2>
+      <label id="drop" class="drop" tabindex="0">
+        <input id="file" type="file" accept="application/pdf,.pdf" hidden>
+        <span id="drop-text">Drop a PDF here, or click to choose one</span>
+      </label>
+      <div class="row">
+        <label for="input-method" data-i18n>Read the PDF as</label>
+        <select id="input-method">
+          <option value="auto" data-i18n>Detect automatically</option>
+          <option value="score" data-i18n>Staff notation (MuseScore)</option>
+          <option value="chord-sheet" data-i18n>Chord sheet (chords above lyrics)</option>
+        </select>
+      </div>
+    </section>
+
+    <section id="transposition" class="card">
+      <h2><span class="step">2</span> <span data-i18n>Transposition</span></h2>
+      <div class="transposition-columns">
+        <fieldset class="settings-box">
+          <legend data-i18n>Score transposition</legend>
+          <div class="row">
+            <div class="stepper">
+              <button type="button" data-step="-1" aria-label="One semitone down" data-i18n-attrs>−</button>
+              <input id="semitones" name="semitones" type="number" min="-11" max="11" step="1" value="2"
+                     aria-label="Semitones" aria-describedby="semitones-label" data-i18n-attrs>
+              <button type="button" data-step="1" aria-label="One semitone up" data-i18n-attrs>+</button>
+            </div>
+            <span id="semitones-label" class="hint"></span>
+          </div>
+          <label id="accidentals-label" for="accidentals">Key signatures</label>
+          <select id="accidentals" name="accidentals">
+            <option value="auto" data-i18n>Automatic</option>
+            <option value="sharps" data-i18n>Prefer sharps (♯)</option>
+            <option value="flats" data-i18n>Prefer flats (♭)</option>
+          </select>
+        </fieldset>
+        <fieldset class="settings-box">
+          <legend data-i18n>Capo</legend>
+          <div class="row">
+            <div class="stepper">
+              <button type="button" data-step="-1" aria-label="Lower capo fret" data-i18n-attrs>−</button>
+              <input id="capo-fret" name="capo_fret" type="number" min="0" max="12" step="1" value="0"
+                     aria-label="Guitar capo fret" aria-describedby="capo-fret-hint" required data-i18n-attrs>
+              <button type="button" data-step="1" aria-label="Raise capo fret" data-i18n-attrs>+</button>
+            </div>
+            <span id="capo-fret-hint" class="hint">No capo</span>
+          </div>
+          <label for="capo-accidentals" data-i18n>Chord spelling</label>
+          <select id="capo-accidentals" name="capo_accidentals">
+            <option value="auto" data-i18n>Automatic</option>
+            <option value="sharps" data-i18n>Prefer sharps (♯)</option>
+            <option value="flats" data-i18n>Prefer flats (♭)</option>
+          </select>
+        </fieldset>
+      </div>
+    </section>
+
+    <section id="pdf-settings" class="card">
+      <h2><span class="step">3</span> <span data-i18n>PDF settings</span></h2>
+      <fieldset id="export-settings" class="export-settings" aria-label="Staff notation options" data-i18n-attrs>
+        <fieldset class="settings-box export-group">
+          <legend data-i18n>Spacing</legend>
+          <div class="row">
+            <label for="extra-top-margin" data-i18n>Extra space above the title</label>
+            <div class="export-field">
+              <input id="extra-top-margin" name="extra_top_margin" type="number" min="0" max="30" step="1" value="0"
+                     aria-describedby="extra-top-margin-range" required>
+              <span id="extra-top-margin-range" class="hint" data-unit="mm"></span>
+            </div>
+          </div>
+          <div class="row">
+            <label for="extra-title-gap" data-i18n>Extra space above the first staff</label>
+            <div class="export-field">
+              <input id="extra-title-gap" name="extra_title_gap" type="number" min="0" max="11" step="1" value="0"
+                     aria-describedby="extra-title-gap-range" required>
+              <span id="extra-title-gap-range" class="hint" data-unit="staff spaces"></span>
+            </div>
+          </div>
+          <div class="row">
+            <label for="system-spacing" data-i18n>Space between lines of music</label>
+            <div class="export-field">
+              <input id="system-spacing" name="system_spacing" type="number" min="0" max="24" step="1" value="2"
+                     aria-describedby="system-spacing-range" required>
+              <span id="system-spacing-range" class="hint" data-unit="staff spaces"></span>
+            </div>
+          </div>
+        </fieldset>
+        <fieldset class="settings-box export-group">
+          <legend data-i18n>Text settings</legend>
+          <div class="row">
+            <label for="title-size" data-i18n>Title size</label>
+            <div class="export-field">
+              <input id="title-size" name="title_size" type="number" min="8" max="36" step="1" placeholder="Default"
+                     aria-describedby="title-size-range" data-i18n-attrs>
+              <span id="title-size-range" class="hint" data-unit="pt"></span>
+            </div>
+          </div>
+        </fieldset>
+        <fieldset class="settings-box export-group">
+          <legend data-i18n>Chord settings</legend>
+          <div class="row chord-color-row">
+            <span id="staff-chord-color-label" class="settings-label" data-i18n>Chord color</span>
+            <div id="staff-chord-palette" class="export-field color-palette" role="radiogroup"
+                 aria-labelledby="staff-chord-color-label" data-color-field="chord_color"
+                 data-color-picker="staff-custom-chord-color" data-default-message="Default">
+              <input id="staff-custom-chord-color" type="color" value="#000000" aria-label="Custom chord color" hidden data-i18n-attrs>
+            </div>
+          </div>
+          <div class="row chord-color-row">
+            <span id="staff-capo-color-label" class="settings-label" data-i18n>Capo chord color</span>
+            <div id="staff-capo-palette" class="export-field color-palette" role="radiogroup"
+                 aria-labelledby="staff-capo-color-label" data-color-field="capo_chord_color"
+                 data-color-picker="staff-custom-capo-color" data-default-message="Match chord color">
+              <input id="staff-custom-capo-color" type="color" value="#000000" aria-label="Custom capo chord color" hidden data-i18n-attrs>
+            </div>
+          </div>
+        </fieldset>
+      </fieldset>
+      <fieldset id="chord-sheet-settings" class="export-settings" aria-label="Chord sheet options" hidden disabled data-i18n-attrs>
+        <fieldset class="settings-box export-group">
+          <legend data-i18n>Text settings</legend>
+          <div class="row">
+            <label for="lyric-size" data-i18n>Lyric size</label>
+            <div class="export-field">
+              <input id="lyric-size" name="lyric_size" type="number" min="8" max="24" step="1" placeholder="Original"
+                     aria-describedby="lyric-size-range" data-i18n-attrs>
+              <span id="lyric-size-range" class="hint" data-unit="pt"></span>
+            </div>
+          </div>
+          <div class="row">
+            <span id="lyric-color-label" class="settings-label" data-i18n>Lyric color</span>
+            <div id="sheet-lyric-palette" class="export-field color-palette" role="radiogroup" aria-labelledby="lyric-color-label"
+                 data-color-field="lyric_color" data-color-picker="lyric-custom-color">
+              <input id="lyric-custom-color" type="color" value="#000000" aria-label="Custom lyric color" hidden data-i18n-attrs>
+            </div>
+          </div>
+        </fieldset>
+        <fieldset class="settings-box export-group">
+          <legend data-i18n>Chord settings</legend>
+          <div class="row">
+            <label for="chord-size" data-i18n>Chord size</label>
+            <div class="export-field">
+              <input id="chord-size" name="chord_size" type="number" min="8" max="24" step="1" placeholder="Original"
+                     aria-describedby="chord-size-range" data-i18n-attrs>
+              <span id="chord-size-range" class="hint" data-unit="pt"></span>
+            </div>
+          </div>
+          <div class="row chord-color-row">
+            <span id="chord-color-label" class="settings-label" data-i18n>Chord color</span>
+            <div id="sheet-chord-palette" class="export-field color-palette" role="radiogroup" aria-labelledby="chord-color-label"
+                 data-color-field="chord_color" data-color-picker="chord-custom-color">
+              <input id="chord-custom-color" type="color" value="#000000" aria-label="Custom chord color" hidden data-i18n-attrs>
+            </div>
+          </div>
+          <div class="row chord-color-row">
+            <span id="sheet-capo-color-label" class="settings-label" data-i18n>Capo chord color</span>
+            <div id="sheet-capo-palette" class="export-field color-palette" role="radiogroup"
+                 aria-labelledby="sheet-capo-color-label" data-color-field="capo_chord_color"
+                 data-color-picker="sheet-custom-capo-color" data-default-message="Match chord color">
+              <input id="sheet-custom-capo-color" type="color" value="#000000" aria-label="Custom capo chord color" hidden data-i18n-attrs>
+            </div>
+          </div>
+        </fieldset>
+      </fieldset>
+      <button id="create" type="submit" class="primary" disabled>Create the transposed score</button>
+      <div id="status" role="status" aria-live="polite"><span id="status-spinner" class="spinner" aria-hidden="true" hidden></span><span id="status-message"></span></div>
+    </section>
+    </form>
+
+    <section id="result" class="card" hidden>
+      <h2 data-i18n>Result</h2>
+      <ul id="summary"></ul>
+      <ul id="warnings" class="warnings"></ul>
+      <div class="row">
+        <a id="dl-pdf" class="button primary" href="#" data-i18n>Download PDF</a>
+        <a id="dl-xml" class="button" href="#" data-i18n>Download MusicXML</a>
+        <a id="dl-docx" class="button" href="#" hidden><span data-i18n>Download Doc</span> <span class="beta-badge" data-i18n>BETA</span></a>
+      </div>
+      <p id="download-status" class="hint" role="status"></p>
+      <div class="compare">
+        <div class="pane">
+          <div class="pane-head">
+            <select id="left-view" aria-label="Which original to show" data-i18n-attrs>
+              <option value="source" data-i18n>Original (your PDF)</option>
+              <option value="original" data-i18n>Original, as read by the tool</option>
+            </select>
+          </div>
+          <div id="left-pages" class="pages"></div>
+        </div>
+        <div class="pane">
+          <div class="pane-head"><strong id="right-title">Transposed</strong></div>
+          <div id="right-pages" class="pages"></div>
+        </div>
+      </div>
+      <p id="rebuilt-preview-hint" class="hint" data-i18n>"As read by the tool" is the original score rebuilt from your PDF, without transposition.
+        If it matches your PDF, the transposed version can be trusted.</p>
+    </section>
+  </main>
+  <template id="color-presets">
+    <label><input type="radio" value="" checked><span class="color-choice" data-i18n>Use original</span></label>
+    <label title="Black" data-i18n-attrs><input type="radio" value="#000000" aria-label="Black" data-i18n-attrs><span class="color-choice color-swatch"></span></label>
+    <label title="Charcoal" data-i18n-attrs><input type="radio" value="#444444" aria-label="Charcoal" data-i18n-attrs><span class="color-choice color-swatch"></span></label>
+    <label title="Blue" data-i18n-attrs><input type="radio" value="#174ea6" aria-label="Blue" data-i18n-attrs><span class="color-choice color-swatch"></span></label>
+    <label title="Burgundy" data-i18n-attrs><input type="radio" value="#8c2633" aria-label="Burgundy" data-i18n-attrs><span class="color-choice color-swatch"></span></label>
+    <label title="Green" data-i18n-attrs><input type="radio" value="#206245" aria-label="Green" data-i18n-attrs><span class="color-choice color-swatch"></span></label>
+    <label title="Purple" data-i18n-attrs><input type="radio" value="#633b83" aria-label="Purple" data-i18n-attrs><span class="color-choice color-swatch"></span></label>
+    <label><input type="radio" value="custom"><span class="color-choice" data-i18n>Custom…</span></label>
+  </template>
+  <script src="/ui/i18n.js"></script>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
