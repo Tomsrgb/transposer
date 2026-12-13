@@ -55,6 +55,8 @@ const modules = [
   ].map((name) => `scoretranspose/${name}.py`),
 ];
 await rm(`${runtime}/code`, { recursive: true, force: true });
+// Several copy operations share these destinations on a fresh checkout.
+await mkdir(app("public/licenses"), { recursive: true });
 
 await Promise.all([
   ...["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "pyodide-lock.json", "python_stdlib.zip"]
