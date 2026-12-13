@@ -1,0 +1,154 @@
+{
+  "staff": {
+    "score": {
+      "title": "Étude originale",
+      "keys": [
+        3
+      ],
+      "staffCounts": [
+        2
+      ],
+      "newPages": [
+        "yes"
+      ],
+      "measures": [
+        [
+          [
+            "C",
+            1,
+            5,
+            8,
+            1
+          ],
+          [
+            "D",
+            0,
+            5,
+            8,
+            1
+          ],
+          [
+            "E",
+            0,
+            5,
+            8,
+            1
+          ],
+          [
+            "F",
+            1,
+            5,
+            8,
+            1
+          ],
+          [
+            "E",
+            0,
+            3,
+            32,
+            2
+          ]
+        ],
+        [
+          [
+            "C",
+            1,
+            5,
+            32,
+            1
+          ]
+        ]
+      ],
+      "lyrics": [
+        "Sing",
+        "again",
+        "Été"
+      ],
+      "directions": [
+        "Sol/Si La/Do#",
+        "Mim Fa#m"
+      ],
+      "notation": []
+    },
+    "docxText": [
+      "Étude originale",
+      "Transposed +2 semitones",
+      "Guitar capo 2",
+      "La/Do#",
+      " (Sol/Si)",
+      "Sing",
+      " ",
+      "again",
+      "Fa#m",
+      " (Mim)",
+      "Été"
+    ],
+    "pdfInk": [
+      1555,
+      758
+    ]
+  },
+  "chart": {
+    "pdfText": [
+      "Transposed +2 semitones Guitar capo 2 Refrain D (C) A/C# (G/B) Café du matin Le soleil arrive La suite des paroles",
+      "Transposed +2 semitones Guitar capo 2 Couplet C (Bb) Em (Dm) Le ciel est bleu Tout va bien La suite des paroles"
+    ],
+    "pdfSizes": [
+      [
+        400.0,
+        421.102
+      ],
+      [
+        400.0,
+        421.102
+      ]
+    ],
+    "docxText": [
+      "Transposed +2 semitones",
+      "Guitar capo 2",
+      "Refrain",
+      "D (C)",
+      "Café",
+      " ",
+      "du",
+      " ",
+      "matin",
+      "La",
+      " ",
+      "suite",
+      " ",
+      "des",
+      " ",
+      "paroles",
+      "A/C# (G/B)",
+      "Le",
+      " ",
+      "soleil",
+      "arrive",
+      "Transposed +2 semitones",
+      "Guitar capo 2",
+      "Couplet",
+      "C (Bb)",
+      "Le",
+      " ",
+      "ciel",
+      " ",
+      "est",
+      " ",
+      "bleu",
+      "La",
+      " ",
+      "suite",
+      " ",
+      "des",
+      " ",
+      "paroles",
+      "Em (Dm)",
+      "Tout",
+      " ",
+      "va",
+      " ",
+      "bien"
+    ]
+  }
+}

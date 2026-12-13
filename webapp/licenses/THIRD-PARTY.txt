@@ -1,0 +1,14 @@
+Verovio 6.4.1 is provided as an unmodified, separate JavaScript/WASM library.
+Its corresponding source, build files and resource licenses are available at
+https://github.com/rism-digital/verovio/tree/version-6.4.1
+https://github.com/rism-digital/verovio/archive/refs/tags/version-6.4.1.tar.gz
+The LGPL and GPL texts accompany this notice. A compatible rebuilt library can
+be used by replacing runtime/verovio/verovio-module.mjs and verovio.mjs in the
+static site, or by adjusting the installed Verovio package before building.
+
+Pyodide 314.0.8 is MPL-2.0. Source, Python runtime attribution, and build files:
+https://github.com/pyodide/pyodide/tree/314.0.8
+Pyodide packages and pinned Python wheels contain their individual notices.
+
+PDF.js, jsPDF and svg2pdf.js notices are in this directory. DejaVu Sans notices
+are in runtime/fonts/LICENSE.txt. Dependency versions are in package-lock.json.
